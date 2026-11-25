@@ -152,7 +152,9 @@ fn PrintUsage(Logger: & Terminal_Logger)
     Logger.Println("      --stdout                Output formatted code to stdout instead of saving files");
     Logger.Println("      --check                 Check if files are formatted (exit code 1 if unformatted)");
     Logger.Println("  -of, --output-failed <FILE> Output failed and unformatted paths to a specific log file");
-    Logger.Println("      --no-log                Disable automatic log file generation");
+    Logger.Println("      --write-failed          Write failed/unformatted file paths to failed.txt");
+    Logger.Println("      --log                   Enable session and error log file generation in working directory");
+    Logger.Println("      --no-log                Disable log file generation (default)");
     Logger.Println("  -c, --canvas-width <WIDTH>  Set maximum canvas width before expansion (default: 160)");
     Logger.Println("  -i, --indent <SIZE>         Set indentation width in spaces (default: 4)");
     Logger.Println("  -t, --tabs                  Use tabs instead of spaces for indentation");
@@ -431,21 +433,14 @@ static FAILED_FILE_MUTEX: Mutex < () > = Mutex:: new (());
 
 fn AppendFailedEntry(Entry: & str, OutputFailedPath: & Option<String>)
 {
+    let Some(TargetFile) = OutputFailedPath.as_deref()
+    else
+    { return ; };
     let _Guard = FAILED_FILE_MUTEX.lock().unwrap_or_else( | P | P.into_inner());
-    let TargetFile = OutputFailedPath.as_deref().unwrap_or("failed.txt");
     if let Ok(mut F) = fs::OpenOptions:: new ().create(true).append(true).open(TargetFile)
     {
         let _ = writeln!(F, "{}\n", Entry.trim_end());
         let _ = F.flush();
-    }
-    let BinaryFailedPath = GetDefaultFailedLogPath();
-    if BinaryFailedPath != TargetFile
-    {
-        if let Ok(mut F) = fs::OpenOptions:: new ().create(true).append(true).open( & BinaryFailedPath)
-        {
-            let _ = writeln!(F, "{}\n", Entry.trim_end());
-            let _ = F.flush();
-        }
     }
 }
 
@@ -638,7 +633,7 @@ fn PromptConfirmation(Logger: & Terminal_Logger, Count: usize, TargetDesc: & str
 
 fn Main()
 {
-    let Logger = Terminal_Logger::New(false);
+    let Logger = Terminal_Logger::New(true);
     let Args: Vec<String> = env::args().collect();
     let mut OutputToStdout = false;
     let mut CheckOnly = false;
@@ -693,7 +688,10 @@ fn Main()
             "format" | "apply" | "run" => {}
             "check" => { CheckOnly = true; }
             "failed" | "--failed" => { ReformatFailed = true; }
+            "--log" | "--enable-log" => { Logger.Set_Disable_Logs(false); }
             "--no-log" => { Logger.Set_Disable_Logs(true); }
+            "--write-failed" | "--save-failed" =>
+            { if OutputFailedPath.is_none() { OutputFailedPath = Some("failed.txt".to_string()); } }
             "all" | "-a" | "--all" => { FormatAll = true; }
             "-f" | "--file" | "--files" | "--only-file" | "--only-files" | "-d" | "--dir" | "--directory" | "--folder" | "--folders" | "--only-folder" | "--only-folders" =>
             {
@@ -1267,10 +1265,11 @@ fn Main()
 
     if ! ReformatFailed && ! OutputToStdout
     {
-        let TargetFile = OutputFailedPath.as_deref().unwrap_or("failed.txt");
-        if Path:: new (TargetFile).exists() { let _ = fs::write(TargetFile, ""); }
-        let BinaryFailed = GetDefaultFailedLogPath();
-        if BinaryFailed != TargetFile && Path:: new ( & BinaryFailed).exists() { let _ = fs::write( & BinaryFailed, ""); }
+        if let Some(ref TargetFile) = OutputFailedPath
+        {
+            if Path:: new (TargetFile).exists()
+            { let _ = fs::write(TargetFile, ""); }
+        }
     }
 
     let StartTime = Instant::now();
@@ -1513,7 +1512,6 @@ fn Main()
     }
 
     let DefaultBinaryFailed = GetDefaultFailedLogPath();
-    if OutputFailedPath.is_none() && ECount > 0 && ! OutputToStdout { OutputFailedPath = Some("failed.txt".to_string()); }
 
     if let Some(FailedFile) = OutputFailedPath
     {
@@ -1532,8 +1530,6 @@ fn Main()
         else if ! FailedMutex.is_empty()
         {
             Logger.Println( & format ! ("Failed file paths recorded to '{}'. Use 'lafs format failed' to retry.", FailedFile));
-            if DefaultBinaryFailed != FailedFile
-            { let _ = fs::write( & DefaultBinaryFailed, & FailedPathsStr); }
         }
     }
 
@@ -1753,6 +1749,20 @@ mod Tests
     {
         let PathStr = GetDefaultFailedLogPath();
         assert!(PathStr.ends_with("failed.txt"), "Default failed log path must end with failed.txt");
+    }
+
+   #[test]
+    fn Test_Zero_Log_Spam_Defaults()
+    {
+        let Logger = Terminal_Logger::New(true);
+        Logger.Println("normal status");
+        Logger.Eprintln("simulated error");
+        Logger.Flush_To_Files();
+        assert!(*Logger.Disable_Log_Files.lock().unwrap());
+
+        let NonExistentFailed = std::env::temp_dir().join(format!("lafs_no_failed_{}.txt", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        AppendFailedEntry("File: dummy.typ\nReason: err", & None);
+        assert!(!NonExistentFailed.exists());
     }
 
    #[test]

@@ -7,6 +7,9 @@ impl Safety_Verifier
 {
     pub fn VerifyTokenEquivalence(OriginalSource: & str, FormattedSource: & str, Language: Source_Language,) -> Result < (), String >
     {
+        if Language.IsTypst()
+        { return crate::languages::typst::verifier::VerifySemanticEquivalence(OriginalSource, FormattedSource); }
+
         let mut OriginalScanner = Lexer_Scanner::New(OriginalSource, Language);
         let OriginalTokens = OriginalScanner.TokenizeAll();
 
@@ -213,14 +216,20 @@ impl Safety_Verifier
         { let mut Scanner = crate::languages::kotlin::Kotlin_Lexer::New(Source); Scanner.TokenizeAll() }
         else if Language.IsShell()
         { let mut Scanner = crate::languages::shell::Shell_Lexer::New(Source); Scanner.TokenizeAll() }
-        else if Language.IsTypst()
-        { let mut Scanner = crate::languages::typst::Typst_Lexer::New(Source); Scanner.TokenizeAll() }
         else
         { let mut Scanner = Lexer_Scanner::New(Source, Language); Scanner.TokenizeAll() }
     }
 
     pub fn VerifyPairingStability(OriginalSource: & str, FormattedSource: & str, Language: Source_Language,) -> Result < (), String >
     {
+        if Language.IsTypst()
+        {
+            let OrigRoot = typst_syntax::parse(OriginalSource);
+            if OrigRoot.diagnosis().errors
+            { return Err("E_VERIFY(V2): Safety Gate Failed: Original Typst source contains syntax errors".to_string()); }
+            return crate::languages::typst::verifier::VerifyParseValidity(FormattedSource);
+        }
+
         let OriginalTokens = Self::TokenizeForLanguage(OriginalSource, Language);
         let FormattedTokens = Self::TokenizeForLanguage(FormattedSource, Language);
 

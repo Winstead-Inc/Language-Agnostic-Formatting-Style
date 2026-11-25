@@ -109,20 +109,29 @@ fn Test_Typst_Docs_Lib_File_Formatting()
 #[test]
 fn Test_Typst_Preserve_Empty_Lines()
 {
-    let Input = r#"#let A = 1
+    let CodeInput = r#"#{
+    let A = 1
 
-#let B = 2
+    let B = 2
 
 
-#let C = 3"#;
+    let C = 3
+    let D = 4
+    let E = 5
+}"#;
 
     let mut Config = Config_Settings:: default();
     Config.Language = Source_Language::Typst;
     Config.Preserve_Empty_Lines = true;
     Config.Max_Blank_Lines = 1;
 
-    let Formatted = Source_Formatter::Format(Input, & Config).expect("Typst empty line preservation failed");
-    assert!(Formatted.contains("#let A = 1\n\n#let B = 2\n\n#let C = 3"));
+    let FormattedCode = Source_Formatter::Format(CodeInput, & Config).expect("Typst code empty line preservation failed");
+    assert!(FormattedCode.contains("    let A = 1\n\n    let B = 2\n\n    let C = 3"), "Got:\n{}", FormattedCode);
+
+    // Top-level Markup Parbreak preserves blank separation without altering document paragraphs
+    let MarkupInput = "#let A = 1\n\n#let B = 2";
+    let FormattedMarkup = Source_Formatter::Format(MarkupInput, & Config).expect("Typst markup preservation failed");
+    assert_eq!(FormattedMarkup, MarkupInput);
 }
 
 #[test]
@@ -267,7 +276,7 @@ fn Test_Typst_Markup_Prose_And_Punctuation_Spacing()
     [Requires the #raw(info.feature) feature]
     [ on #parent]
     with-tooltip[#heading-kinds #if nested { [ on #raw(parent)] }]
-    [Functions and types can have associated #sentence-kinds. These are accessed by specifying the function or type, followed by a period, and then the #sentence-kind ' s name.]
+    [Functions and types can have associated #sentence-kinds. These are accessed by specifying the function or type, followed by a period, and then the #sentence-kind's name.]
     [That's the autocomplete panel. It can be very useful while you are writing your document: You can apply its suggestions by hitting the Return key or navigate to the desired completion with the arrow keys. The panel can be dismissed by hitting the Escape key and opened again by typing `#` or hitting #kbd("Ctrl") + #kbd("Space"). Use the autocomplete panel to discover the right arguments for functions. Most suggestions come with a small description of what they do.]
 }
 "#;
@@ -286,98 +295,54 @@ fn Test_Typst_Markup_Prose_And_Punctuation_Spacing()
 }
 
 #[test]
-fn Test_Typst_Contractions_And_Prose_Punctuation_Repair()
+fn Test_Typst_Markup_Prose_Semantic_Preservation()
 {
     let Input = r#"
-Let ' s add a few more styles to our document.We want larger margins and a serif font.For the purposes of the example, we ' ll also set another page size.
-Your teaching assistant does not yet know that you are using a new typesetting system, and you want your report to fit in with the other student ' s submissions.In this chapter, we will see how to format your report using Typst ' s styling system.
-Wait, shouldn ' t all arguments of a function be specified within parentheses ?
-As seen above, that works.With the @ text function, we can adjust the font.
+Let's add a few more styles to our document. We want larger margins and a serif font. For the purposes of the example, we'll also set another page size.
+Your teaching assistant does not yet know that you are using a new typesetting system, and you want your report to fit in with the other student's submissions. In this chapter, we will see how to format your report using Typst's styling system.
+Wait, shouldn't all arguments of a function be specified within parentheses?
+As seen above, that works. With the @text function, we can adjust the font.
 "#;
     let mut Config = Config_Settings:: default();
     Config.Language = Source_Language::Typst;
     Config.Canvas_Width = 300;
 
-    let Formatted = Source_Formatter::Format(Input, & Config).expect("Typst contraction repair failed");
-    assert!
-    (
-        Formatted.contains("Let's add a few more styles to our document. We want larger margins and a serif font. For the purposes of the example, we'll also set another page size.")
-    );
-    assert!(Formatted.contains("student's submissions. In this chapter, we will see how to format your report using Typst's styling system."));
-    assert!(Formatted.contains("Wait, shouldn't all arguments of a function be specified within parentheses?"));
-    assert!(Formatted.contains("that works. With the @text function"));
+    let Formatted = Source_Formatter::Format(Input, & Config).expect("Typst markup preservation failed");
+    assert_eq!(Formatted, Input, "Pure valid Typst Markup prose must preserve exact semantic whitespace and punctuation");
 }
 
 #[test]
-fn Test_Typst_Tutorial_Formatting_Prose_Repair()
+fn Test_Typst_Tutorial_Formatting_Preserves_Markup_And_Formats_Code()
 {
     let Input = r#"
-So far, you have written a report with some text, a few equations and images.However, it still looks very plain.Your teaching assistant does not yet know that you are using a new typesetting system, and you want your report to fit in with the other student's submissions.In this chapter, we will see how to format your report using Typst ' s styling system.
+So far, you have written a report with some text, a few equations and images. However, it still looks very plain. Your teaching assistant does not yet know that you are using a new typesetting system, and you want your report to fit in with the other student's submissions. In this chapter, we will see how to format your report using Typst's styling system.
 
 = Set rules <set-rules>
-As we have seen in the previous chapter, Typst has functions that _insert_ content(e.g.the @ image function) and others that _manipulate_ content that they received as arguments(e.g.the @ align function).The first impulse you might have when you want, for example, to change the font, could be to look for a function that does that and wrap the complete document in it.
+As we have seen in the previous chapter, Typst has functions that _insert_ content (e.g. the @image function) and others that _manipulate_ content that they received as arguments (e.g. the @align function).
 
-Wait, shouldn ' t all arguments of a function be specified within parentheses ? Why is there a second set of square brackets with content _after_ the parentheses ?
+#docs-figure("2-formatting-autocomplete.png", alt: "Autocomplete panel", shadow: false,)
 
-#docs-figure("2-formatting-autocomplete.png", alt: "Autocomplete panel", shadow: false ,)
+Fortunately, Typst has a more elegant solution. With _set rules,_ you can apply style properties to all occurrences of some kind of content.
+Instead, you could maybe @function:defining-functions[define a custom function] that always yields the logo with its image.
+This can be observed in parameter lists, function definitions, and @reference:scripting[code blocks] yielding a 2D alignment.
 
-As seen above, that works.With the @ text function, we can adjust the font for all text within it.However, wrapping the document in countless functions and applying styles selectively and in-situ can quickly become cumbersome.
-
-Fortunately, Typst has a more elegant solution.With _set rules, _ you can apply style properties to all occurrences of some kind of content.You write a set rule by entering the `{set}` keyword, followed by the name of the function whose properties you want to set, and a list of arguments in parentheses.
-
-Here, we set the font size to `{10pt}` and font family to `{"New Computer Modern"}`.The Typst app comes with many fonts that you can try for your document.
-
-Typst internally calls the `heading` function every time you write `[= Conclusion]`.In fact, the function call `[#heading[Conclusion]]` is equivalent to the heading markup above.
-
-Here, we called that argument `name`.We can now use the `name` variable in the function ' s body.
-
-The panel can be dismissed by hitting the Escape key and opened again by typing `#` or hitting#kbd("Ctrl") + #kbd("Space").Use the autocomplete panel to discover the right arguments for functions.Most suggestions come with a small description of what they do.
-
-Vertical and horizontal alignments can be combined with the `{+}` operator to yield a 2 D alignment.
-
-We specified the string `{"1."}` as the numbering parameter.This tells Typst to number the headings with arabic numerals and to put a dot between the number of each level.We can also use @ numbering[letters, roman numerals, and symbols] for our headings:
-
-Instead, you could maybe @ function: defining-functions[define a custom function] that always yields the logo with its image.However, there is an even easier way:
-
-This can be observed in parameter lists, function definitions, and @ reference: scripting[code blocks].
-
-You have handed in your report.Your supervisor was so happy with it that they want to adapt it into a conference paper !
+#let Configure(body, font: "New Computer Modern", size: 10pt) = {
+    set text(font: font, size: size)
+    set par(justify: true)
+    body
+}
 "#;
 
     let mut Config = Config_Settings:: default();
     Config.Language = Source_Language::Typst;
     Config.Canvas_Width = 300;
 
-    let Formatted = Source_Formatter::Format(Input, & Config).expect("Typst tutorial formatting prose repair failed");
-    println!("--- FORMATTED OUTPUT ---\n{}\n--- END OUTPUT ---", Formatted);
-    assert!(Formatted.contains("images. However, it still looks very plain. Your teaching assistant"));
-    assert!(Formatted.contains("other student's submissions. In this chapter"));
-    assert!(Formatted.contains("using Typst's styling system."));
-    assert!
-    (
-        Formatted.contains("content (e.g. the @image function) and others that _manipulate_ content that they received as arguments (e.g. the @align function). The first impulse")
-    );
-    assert!(Formatted.contains("Wait, shouldn't all arguments of a function be specified within parentheses? Why is there"));
-    assert!(Formatted.contains("content _after_ the parentheses?"));
-    assert!(Formatted.contains("shadow: false,)"));
-    assert!(Formatted.contains("`{\"New Computer Modern\"}`. The Typst app"));
-    assert!(Formatted.contains("`[= Conclusion]`. In fact"));
-    assert!(Formatted.contains("`name`. We can now use"));
-    assert!(Formatted.contains("that works. With the @text function, we can adjust the font for all text within it. However, wrapping"));
-    assert!(Formatted.contains("solution. With _set rules,_ you can apply style properties to all occurrences of some kind of content. You write a set rule"));
-    assert!
-    (
-        Formatted.contains("or hitting #kbd(\"Ctrl\") + #kbd(\"Space\"). Use the autocomplete panel to discover the right arguments for functions. Most suggestions")
-    );
-    assert!(Formatted.contains("to yield a 2D alignment."));
-    assert!(Formatted.contains("numbering parameter. This tells Typst"));
-    assert!(Formatted.contains("use @numbering[letters, roman numerals, and symbols] for our headings:"));
-    assert!
-    (
-        Formatted.contains("maybe @function:defining-functions[define a custom function] that always yields the logo with its image. However, there is an even easier way:")
-    );
-    assert!(Formatted.contains("and @reference:scripting[code blocks]."));
-    assert!(Formatted.contains("report. Your supervisor was so happy with it that they want to adapt it into a conference paper!"));
+    let Formatted = Source_Formatter::Format(Input, & Config).expect("Typst tutorial formatting failed");
+    assert!(Formatted.contains("_set rules,_ you can apply"));
+    assert!(Formatted.contains("@function:defining-functions[define a custom function]"));
+    assert!(Formatted.contains("@reference:scripting[code blocks] yielding a 2D alignment."));
+    assert!(Formatted.contains("#docs-figure(\"2-formatting-autocomplete.png\", alt: \"Autocomplete panel\", shadow: false)"));
+    assert!(Formatted.contains("#let Configure(body, font: \"New Computer Modern\", size: 10pt) = { set text(font: font, size: size); set par(justify: true); body }"));
 }
 
 #[test]
@@ -393,4 +358,82 @@ fn Test_Typst_Tutorial_Template_File()
         let Formatted = Source_Formatter::Format( & Content, & Config).expect("Formatting 4-template.typ failed");
         assert!( ! Formatted.is_empty());
     }
+}
+
+#[test]
+fn Test_Typst_Fail_Safe_Untouched_On_Syntax_Error()
+{
+    let Invalid = "#let broken( = {\n  unclosed(\n";
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 160;
+
+    let Res = Source_Formatter::Format(Invalid, & Config).expect("Fail-safe must return untouched source cleanly");
+    assert_eq!(Res, Invalid, "Invalid Typst input must be returned byte-for-byte untouched");
+}
+
+#[test]
+fn Test_Typst_Math_Inline_Vs_Block_And_Delimiters()
+{
+    let Input = r#"Inline $x + y$ vs block $ x + y $ and roots $(sqrt(2) + 3) = (root(3, x))$ and $#calc.max(1, 2)$."#;
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 160;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("Math 4-gate verification failed");
+    assert!(Formatted.contains("$x + y$"));
+    assert!(Formatted.contains("$ x + y $"));
+    assert!(Formatted.contains("$(sqrt(2) + 3) = (root(3, x))$"));
+    assert!(Formatted.contains("$#calc.max(1, 2)$"));
+}
+
+#[test]
+fn Test_Typst_Code_Monolith_Explicit_Semicolons()
+{
+    let Input = "#{\n  let a = 1\n  let b = 2\n  a + b\n}";
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 160;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("Monolith semicolon 4-gate check failed");
+    assert_eq!(Formatted, "#{ let a = 1; let b = 2; a + b }");
+}
+
+#[test]
+fn Test_Typst_CLI_Zero_Log_Spam_Default_And_FailSafe()
+{
+    let TempDir = std::env::temp_dir().join(format!("lafs_cli_typst_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir_all( & TempDir).unwrap();
+
+    let SamplePath = TempDir.join("sample.typ");
+    let BrokenPath = TempDir.join("broken.typ");
+    let BrokenInput = "#let broken( = {\n";
+    std::fs::write( & SamplePath, "#let f(x) = {\n  x + 1\n}\n").unwrap();
+    std::fs::write( & BrokenPath, BrokenInput).unwrap();
+
+    let BinPath = env!("CARGO_BIN_EXE_Language-Agnostic-Formatting-Style");
+    let Output = std::process::Command::new(BinPath)
+        .current_dir( & TempDir)
+        .args(["-f", "sample.typ", "broken.typ", "-y"])
+        .output()
+        .expect("Failed to execute LAFS CLI binary");
+    assert!(Output.status.success(), "CLI exited unsuccessfully: {}", String::from_utf8_lossy( & Output.stderr));
+
+    // Default run must never create lafs*.log, lafs error*.log, or failed.txt
+    let mut Names: Vec<String> = std::fs::read_dir( & TempDir)
+        .unwrap()
+        .flatten()
+        .filter_map(| E | E.file_name().into_string().ok())
+        .collect();
+    Names.sort();
+    assert_eq!(Names, vec!["broken.typ".to_string(), "sample.typ".to_string()], "Unexpected log/failed files created: {:?}", Names);
+
+    let FormattedSample = std::fs::read_to_string( & SamplePath).unwrap();
+    assert_eq!(FormattedSample, "#let f(x) = { x + 1 }\n");
+    let UnchangedBroken = std::fs::read_to_string( & BrokenPath).unwrap();
+    assert_eq!(UnchangedBroken, BrokenInput, "Invalid Typst file must remain untouched on disk");
+
+    let _ = std::fs::remove_dir_all( & TempDir);
 }
