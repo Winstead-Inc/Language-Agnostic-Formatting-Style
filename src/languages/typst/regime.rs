@@ -456,21 +456,158 @@ pub fn ParseTypstRawBody(Body: & str, Mode: Typst_Raw_Parse_Mode) -> SyntaxNode
     }
 }
 
-/// Returns true if any line in `Body` starts (after leading whitespace) with Typst doc-harness
-/// directives (`>>>` or `<<<`), which must remain untouched.
-pub fn HasDocHarnessDirective(Body: & str) -> bool
+/// Strips a Typst doc-harness line marker (`>>>` or `<<<`) plus one optional separating space
+/// while preserving any additional semantic indentation after the marker.
+fn StripDocHarnessMarker<'a>(Line: &'a str, Marker: & str) -> Option<&'a str>
 {
-    Body.lines().any(| Line |
-    {
-        let Trimmed = Line.trim_start();
-        Trimmed.starts_with(">>>") || Trimmed.starts_with("<<<")
-    })
+    let Trimmed = Line.trim_start();
+    let Rest = Trimmed.strip_prefix(Marker)?;
+    Some(Rest.strip_prefix(' ').unwrap_or(Rest))
 }
 
-/// Extracts a formattable multiline Typst raw block (`example`, `typ`, `typst`, `examplec`, `typc`).
-/// Returns `None` for inline spans, unlabeled blocks, non-Typst languages, blocks with non-blank
-/// fence lines, empty bodies, `>>>`/`<<<` doc-harness directives, or invalid Typst syntax.
-pub fn ExtractFormattableTypstRawBlock(Node: & SyntaxNode) -> Option<Typst_Fenced_Raw_Block<'_>>
+fn IsDocHarnessDirectiveLine(Line: & str) -> bool
+{
+    let Trimmed = Line.trim_start();
+    Trimmed.starts_with(">>>") || Trimmed.starts_with("<<<")
+}
+
+/// Returns true if any line in `Body` starts (after leading whitespace) with Typst doc-harness
+/// directives (`>>>` or `<<<`).
+pub fn HasDocHarnessDirective(Body: & str) -> bool
+{
+    Body.lines().any(IsDocHarnessDirectiveLine)
+}
+
+/// Builds the compile-time source view of a doc-harness body (`>>>` markers stripped, `<<<` lines omitted).
+pub fn BuildDocHarnessCompiledSource(Body: & str) -> String
+{
+    let mut OutLines: Vec<& str> = Vec::new ();
+    for Line in Body.split('\n')
+    {
+        let Trimmed = Line.trim_start();
+        if Trimmed.starts_with("<<<")
+        { continue ; }
+        if let Some(Stripped) = StripDocHarnessMarker(Line, ">>>")
+        { OutLines.push(Stripped); }
+        else
+        { OutLines.push(Line); }
+    }
+    OutLines.join("\n")
+}
+
+/// Builds the display-time source view of a doc-harness body (`<<<` markers stripped, `>>>` lines omitted).
+pub fn BuildDocHarnessDisplaySource(Body: & str) -> String
+{
+    let mut OutLines: Vec<& str> = Vec::new ();
+    for Line in Body.split('\n')
+    {
+        let Trimmed = Line.trim_start();
+        if Trimmed.starts_with(">>>")
+        { continue ; }
+        if let Some(Stripped) = StripDocHarnessMarker(Line, "<<<")
+        { OutLines.push(Stripped); }
+        else
+        { OutLines.push(Line); }
+    }
+    OutLines.join("\n")
+}
+
+/// A line or contiguous formattable segment extracted from a doc-harness raw block (`>>>` / `<<<`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Doc_Harness_Chunk
+{
+    VerbatimLine(String),
+    FormatSegment(String),
+}
+
+fn HasParseErrors(Text: & str, Mode: Typst_Raw_Parse_Mode) -> bool
+{
+    let Root = ParseTypstRawBody(Text, Mode);
+    let (Errors, _) = Root.errors_and_warnings();
+    Root.diagnosis().errors || ! Errors.is_empty()
+}
+
+/// Partitions a fenced Typst raw block containing `>>>` / `<<<` lines into untouched directive lines
+/// and independently valid formattable non-directive segments. Returns `None` if either the compiled
+/// view, display view, any preceding prefix, or any non-directive segment fails strict syntax checks.
+pub fn PartitionDocHarnessChunks(Body: & str, Mode: Typst_Raw_Parse_Mode) -> Option<Vec<Doc_Harness_Chunk>>
+{
+    if ! HasDocHarnessDirective(Body) || Body.trim().is_empty()
+    { return None; }
+
+    // Whole compiled & display views must both parse cleanly before formatting any interior segment.
+    if HasParseErrors( & BuildDocHarnessCompiledSource(Body), Mode) || HasParseErrors( & BuildDocHarnessDisplaySource(Body), Mode)
+    { return None; }
+
+    let RawLines: Vec<& str> = Body.split('\n').collect();
+    let mut Chunks: Vec<Doc_Harness_Chunk> = Vec::new ();
+    let mut SegmentCount = 0usize;
+    let mut Idx = 0usize;
+
+    while Idx < RawLines.len()
+    {
+        if IsDocHarnessDirectiveLine(RawLines[Idx])
+        {
+            // Strip any stale leading whitespace left over by uneven fence dedentation so `AssembleFencedRawBlock`
+            // never double-indents `>>>` / `<<<` lines when applying `TargetBodyIndent`.
+            Chunks.push(Doc_Harness_Chunk::VerbatimLine(RawLines[Idx].trim_start().to_string()));
+            Idx += 1;
+            continue;
+        }
+
+        let SpanStart = Idx;
+        while Idx < RawLines.len() && ! IsDocHarnessDirectiveLine(RawLines[Idx])
+        { Idx += 1; }
+        let SpanEnd = Idx;
+
+        let mut FirstNonBlank = SpanStart;
+        while FirstNonBlank < SpanEnd && RawLines[FirstNonBlank].trim().is_empty()
+        { FirstNonBlank += 1; }
+
+        for Line in & RawLines[SpanStart..FirstNonBlank]
+        {
+            Chunks.push(Doc_Harness_Chunk::VerbatimLine((* Line).to_string()));
+        }
+
+        if FirstNonBlank == SpanEnd
+        { continue ; }
+
+        let mut LastNonBlank = SpanEnd;
+        while LastNonBlank > FirstNonBlank && RawLines[LastNonBlank - 1].trim().is_empty()
+        { LastNonBlank -= 1; }
+
+        // Every preceding prefix (both compiled and display) must already be syntactically balanced
+        // so hidden `>>> {` / `>>> #grid(` wrappers never cause non-directive lines to misparse.
+        if FirstNonBlank > 0
+        {
+            let Prefix = RawLines[..FirstNonBlank].join("\n");
+            if HasParseErrors( & BuildDocHarnessCompiledSource( & Prefix), Mode)
+                || HasParseErrors( & BuildDocHarnessDisplaySource( & Prefix), Mode)
+            { return None; }
+        }
+
+        let Segment = RawLines[FirstNonBlank..LastNonBlank].join("\n");
+        if HasParseErrors( & Segment, Mode)
+        { return None; }
+
+        Chunks.push(Doc_Harness_Chunk::FormatSegment(Segment));
+        SegmentCount += 1;
+
+        for Line in & RawLines[LastNonBlank..SpanEnd]
+        {
+            Chunks.push(Doc_Harness_Chunk::VerbatimLine((* Line).to_string()));
+        }
+    }
+
+    if SegmentCount == 0
+    { None }
+    else
+    { Some(Chunks) }
+}
+
+/// Extracts fence metadata and dedented body from a multiline Typst raw block (`example`, `typ`,
+/// `typst`, `examplec`, `typc`), without checking doc-harness directives or inner syntax validity.
+pub fn ExtractTypstFencedRawBlockEnvelope(Node: & SyntaxNode) -> Option<Typst_Fenced_Raw_Block<'_>>
 {
     if Node.kind() != SyntaxKind::Raw
     { return None; }
@@ -521,13 +658,7 @@ pub fn ExtractFormattableTypstRawBlock(Node: & SyntaxNode) -> Option<Typst_Fence
     { return None; }
 
     let DedentedBody = Lines.join("\n");
-    if DedentedBody.trim().is_empty() || HasDocHarnessDirective( & DedentedBody)
-    { return None; }
-
-    // Strict fail-safe pre-check: inner snippet must parse with zero errors in its target mode.
-    let InnerRoot = ParseTypstRawBody( & DedentedBody, ParseMode);
-    let (Errors, _) = InnerRoot.errors_and_warnings();
-    if InnerRoot.diagnosis().errors || ! Errors.is_empty()
+    if DedentedBody.trim().is_empty()
     { return None; }
 
     Some
@@ -541,4 +672,20 @@ pub fn ExtractFormattableTypstRawBlock(Node: & SyntaxNode) -> Option<Typst_Fence
             Dedented_Body: DedentedBody,
         }
     )
+}
+
+/// Extracts a formattable multiline Typst raw block (`example`, `typ`, `typst`, `examplec`, `typc`).
+/// Returns `None` for inline spans, unlabeled blocks, non-Typst languages, blocks with non-blank
+/// fence lines, empty bodies, `>>>`/`<<<` doc-harness directives, or invalid Typst syntax.
+pub fn ExtractFormattableTypstRawBlock(Node: & SyntaxNode) -> Option<Typst_Fenced_Raw_Block<'_>>
+{
+    let Block = ExtractTypstFencedRawBlockEnvelope(Node)?;
+    if HasDocHarnessDirective( & Block.Dedented_Body)
+    { return None; }
+
+    // Strict fail-safe pre-check: inner snippet must parse with zero errors in its target mode.
+    if HasParseErrors( & Block.Dedented_Body, Block.Parse_Mode)
+    { return None; }
+
+    Some(Block)
 }

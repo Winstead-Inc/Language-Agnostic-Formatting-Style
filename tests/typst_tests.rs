@@ -628,8 +628,9 @@ fn Test_Typst_Raw_Block_Syntax_Error_And_Doc_Harness_Preserved()
     assert!(Formatted.contains("```typ\n#let Polyfill = if \"x\" in std { x } else { none }\n\n...\n```"), "Ellipsis doc snippet must stay untouched");
     assert!
     (
-        Formatted.contains("```example\n>>> #set page(margin: (left: 3em))\n#let Special(t) = {\n  t\n}\n\n<<< $ chevron.l(x) $\n>>> $ chevron.l (x) $\n```"),
-        "Doc-harness >>>/<<< block must remain byte-for-byte untouched"
+        Formatted.contains("```example\n>>> #set page(margin: (left: 3em))\n#let Special(t) = { t }\n\n<<< $ chevron.l(x) $\n>>> $ chevron.l (x) $\n```"),
+        "Doc-harness >>>/<<< lines must remain verbatim while standalone visible code formats cleanly:\n{}",
+        Formatted
     );
     assert!(Formatted.contains("```typ\n#let CleanAfterInvalid(x) = { x + 1 }\n```"), "Valid Typst raw block after invalid block must still format");
 }
@@ -745,6 +746,216 @@ fn Test_Typst_Contextual_Sole_CodeBlock_Arg_And_ContentBlock_Trailing_Compliance
     (
         Formatted.contains(")[\n    *Styled:* #lorem(1)\n]"),
         "Expected trailing ContentBlock after multiline context call parens to stay attached:\n{}",
+        Formatted
+    );
+}
+
+#[test]
+fn Test_Typst_Show_Rule_And_Closure_Detachment_With_Gate4_Verification()
+{
+    let Input = r#"#show: docs-category.with(
+  title: "Layout",
+  description: "Documentation for layout functionality that enables precise page arrangement and alignment across documents.",
+  category: "layout",
+)
+
+#show: docs-chapter.with(
+  title: "Typst Studio Guide",
+  route: "/guides/typst-studio",
+  description: "Comprehensive guide to Typst Studio: desktop environment, physical paper dark mode, and native LAFS formatting.",
+)
+
+#{
+  show strong: it => box({
+    set text(navy)
+    it.body
+  })
+
+  show heading: it => block(
+    below: 1.2em,
+    breakable: false,
+    {
+      if it.numbering != none {
+        set text(size: 10pt, weight: "regular")
+        let nums = counter(heading).at(it.location())
+        box(width: 3em, small(numbering("1.1", ..nums)))
+      }
+      it.body
+    },
+  )
+
+  show figure: it => block({
+    // Render figure body centered with standard padding
+    set align(center)
+    it.body
+  })
+}
+
+#show heading: it => block[
+  \~
+  #emph(it.body)
+  \~
+]
+
+This list is affected: #[
+  #set list(marker: [--])
+  - Dash
+]
+"#;
+
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 100;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("ShowRule & Closure body 4-gate check failed");
+
+    assert!
+    (
+        Formatted.contains("#show: docs-category.with\n(\n    title: \"Layout\","),
+        "Expected detached paren for #show: docs-category.with:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("#show: docs-chapter.with\n(\n    title: \"Typst Studio Guide\","),
+        "Expected detached paren for #show: docs-chapter.with:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("    show strong: it => box({ set text(navy); it.body })"),
+        "Expected compact closure body call inside ShowRule to remain a State 1 Monolith:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("    show heading: it => block\n    (\n        below: 1.2em,"),
+        "Expected multiline multi-arg closure body call inside ShowRule to detach paren:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("    show figure: it => block\n    (\n        {"),
+        "Expected sole CodeBlock closure body call with forced break to expand Args without fusing ({{:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("#show heading: it => block[\n    \\~\n"),
+        "Closure body ContentBlock must stay parser-safe while indenting interior:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("This list is affected: #[\n    #set list(marker: [--])\n"),
+        "Inline mid-prose #[ ... ] must stay untouched across #:\n{}",
+        Formatted
+    );
+
+    // Gate 4 must actively reject K&R trailing opener hugs on ShowRule transforms and Closure bodies.
+    let HuggedShow = "#show: docs-category.with(\n    title: \"Layout\",\n    category: \"layout\",\n)\n";
+    assert!
+    (
+        lafs::languages::typst::verifier::VerifyLafsCompliance(HuggedShow).is_err(),
+        "Gate 4 must catch K&R opener hug on ShowRule transform call"
+    );
+
+    let HuggedClosure = "#{\n    show heading: it => block(\n        {\n            it.body\n        },\n    )\n}\n";
+    assert!
+    (
+        lafs::languages::typst::verifier::VerifyLafsCompliance(HuggedClosure).is_err(),
+        "Gate 4 must catch K&R opener hug on arrow Closure body call"
+    );
+}
+
+#[test]
+fn Test_Typst_Doc_Harness_Example_Formats_Visible_And_Preserves_Directives()
+{
+    let Input = r####"```example
+>>> #set page(width: 300pt, margin: 30pt)
+>>> #set text(font: "Libertinus Serif", 11pt)
+#show title: set text(size: 17pt)
+#show title: set align(center)
+
+#title[
+  A Fluid Dynamic Model
+  for Glacier Flow
+]
+```
+
+```example
+>>> #set page(width: 300pt, margin: 30pt)
+#grid(
+<<<   // ...
+>>>   columns: (1fr, 1fr),
+  [A],
+  [B],
+)
+```
+"####;
+
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 120;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("Doc-harness >>>/<<< formatting 4-gate check failed");
+
+    assert!
+    (
+        Formatted.contains("```example\n>>> #set page(width: 300pt, margin: 30pt)\n>>> #set text(font: \"Libertinus Serif\", 11pt)\n#show title: set text(size: 17pt)\n#show title: set align(center)\n\n#title\n[\n    A Fluid Dynamic Model\n    for Glacier Flow\n]\n```"),
+        "Expected leading >>> directives untouched and visible #title[...] formatted in LAFS:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("```example\n>>> #set page(width: 300pt, margin: 30pt)\n#grid(\n<<<   // ...\n>>>   columns: (1fr, 1fr),\n  [A],\n  [B],\n)\n```"),
+        "Expected block with mid-call <<< / >>> directive split to stay byte-for-byte untouched via fail-safe:\n{}",
+        Formatted
+    );
+}
+
+#[test]
+fn Test_Typst_Doc_Harness_Nested_ContentBlock_Indentation()
+{
+    let Input = r####"#show: docs-category.with(
+    title: "Foundations",
+    docs:
+    [
+        ```example
+        >>> #set page(margin: (left: 3em))
+        #let par = [My special paragraph.]
+        #let special(text) = {
+          // Apply italic emphasis and line numbering
+          set std.text(style: "italic")
+          set std.par.line(numbering: "1")
+          text
+        }
+
+        #special(par)
+        ```
+    ],
+)
+"####;
+
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 120;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("Nested doc-harness >>> raw block 4-gate check failed");
+
+    assert!
+    (
+        Formatted.contains("        ```example\n        >>> #set page(margin: (left: 3em))\n        #let par = [My special paragraph.]\n        #let special(text) =\n        {\n            // Apply italic emphasis and line numbering\n            set std.text(style: \"italic\")\n            set std.par.line(numbering: \"1\")\n            text\n        }\n\n        #special(par)\n        ```"),
+        "Expected 8-space indented >>> directive and visible code aligned without double-indentation:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        ! Formatted.contains("                >>>"),
+        "Directive line must never be double-indented to 16 spaces:\n{}",
         Formatted
     );
 }

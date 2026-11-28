@@ -4,9 +4,16 @@ use typst_syntax:: { LinkedNode, SyntaxKind, SyntaxMode, SyntaxNode, ast, ast::A
 
 use crate::languages::typst::regime::
 {
+    BuildDocHarnessCompiledSource,
+    BuildDocHarnessDisplaySource,
+    Doc_Harness_Chunk,
     ExtractFormattableTypstRawBlock,
+    ExtractTypstFencedRawBlockEnvelope,
+    HasDocHarnessDirective,
     IsVerbatimLeafOrAtom,
     ParseTypstRawBody,
+    PartitionDocHarnessChunks,
+    Typst_Fenced_Raw_Block,
     Typst_Raw_Parse_Mode,
 };
 
@@ -231,62 +238,171 @@ fn CompareSubtrees(Orig: & SyntaxNode, Form: & SyntaxNode, Mode: SyntaxMode, Pat
     Ok(())
 }
 
-fn VerifyRawSubtreeEquivalence(Orig: & SyntaxNode, Form: & SyntaxNode, Path: & str) -> Result<(), String>
+fn VerifyRawMetaMatch(OrigBlock: & Typst_Fenced_Raw_Block<'_>, FormBlock: & Typst_Fenced_Raw_Block<'_>, Path: & str) -> Result<(), String>
 {
-    match (ExtractFormattableTypstRawBlock(Orig), ExtractFormattableTypstRawBlock(Form))
+    if OrigBlock.Delim != FormBlock.Delim
     {
-        (Some(OrigBlock), Some(FormBlock)) =>
+        return Err
+        (
+            format!
+            (
+                "E_VERIFY(TYPST_G2): Raw delimiter mismatch at {}: expected {:?}, got {:?}",
+                Path, OrigBlock.Delim, FormBlock.Delim
+            )
+        );
+    }
+    if OrigBlock.Lang != FormBlock.Lang
+    {
+        return Err
+        (
+            format!
+            (
+                "E_VERIFY(TYPST_G2): Raw lang tag mismatch at {}: expected {:?}, got {:?}",
+                Path, OrigBlock.Lang, FormBlock.Lang
+            )
+        );
+    }
+    Ok(())
+}
+
+fn VerifyRawBodyEquivalence(OrigBody: & str, FormBody: & str, Mode: Typst_Raw_Parse_Mode, SubPath: & str) -> Result<(), String>
+{
+    let OrigInner = ParseTypstRawBody(OrigBody, Mode);
+    let FormInner = ParseTypstRawBody(FormBody, Mode);
+    let InnerMode = match Mode
+    {
+        Typst_Raw_Parse_Mode::Markup => SyntaxMode::Markup,
+        Typst_Raw_Parse_Mode::Code => SyntaxMode::Code,
+    };
+    CompareSubtrees( & OrigInner, & FormInner, InnerMode, SubPath)
+}
+
+fn VerifyDocHarnessRawBlockEquivalence(OrigEnv: & Typst_Fenced_Raw_Block<'_>, FormEnv: & Typst_Fenced_Raw_Block<'_>, Path: & str) -> Result<(), String>
+{
+    VerifyRawMetaMatch(OrigEnv, FormEnv, Path)?;
+
+    let (Some(OrigChunks), Some(FormChunks)) =
+    (
+        PartitionDocHarnessChunks( & OrigEnv.Dedented_Body, OrigEnv.Parse_Mode),
+        PartitionDocHarnessChunks( & FormEnv.Dedented_Body, FormEnv.Parse_Mode),
+    )
+    else
+    {
+        return Err
+        (
+            format!
+            (
+                "E_VERIFY(TYPST_G2): Non-partitionable doc-harness Raw block modified at {}",
+                Path
+            )
+        );
+    };
+
+    if OrigChunks.len() != FormChunks.len()
+    {
+        return Err
+        (
+            format!
+            (
+                "E_VERIFY(TYPST_G2): Doc-harness chunk count mismatch at {}: expected {}, got {}",
+                Path, OrigChunks.len(), FormChunks.len()
+            )
+        );
+    }
+
+    for (Idx, (OChunk, FChunk)) in OrigChunks.iter().zip(FormChunks.iter()).enumerate()
+    {
+        match (OChunk, FChunk)
         {
-            if OrigBlock.Delim != FormBlock.Delim
+            (Doc_Harness_Chunk::VerbatimLine(OLine), Doc_Harness_Chunk::VerbatimLine(FLine)) =>
+            {
+                if OLine != FLine
+                {
+                    return Err
+                    (
+                        format!
+                        (
+                            "E_VERIFY(TYPST_G2): Doc-harness directive/line altered at {} chunk {}: expected {:?}, got {:?}",
+                            Path, Idx, OLine, FLine
+                        )
+                    );
+                }
+            }
+            (Doc_Harness_Chunk::FormatSegment(OSeg), Doc_Harness_Chunk::FormatSegment(FSeg)) =>
+            {
+                let SubPath = format!("{}[raw:{}:seg{}]", Path, OrigEnv.Lang, Idx);
+                VerifyRawBodyEquivalence(OSeg, FSeg, OrigEnv.Parse_Mode, & SubPath)?;
+            }
+            _ =>
             {
                 return Err
                 (
                     format!
                     (
-                        "E_VERIFY(TYPST_G2): Raw delimiter mismatch at {}: expected {:?}, got {:?}",
-                        Path, OrigBlock.Delim, FormBlock.Delim
+                        "E_VERIFY(TYPST_G2): Doc-harness chunk kind mismatch at {} chunk {}",
+                        Path, Idx
                     )
                 );
             }
-            if OrigBlock.Lang != FormBlock.Lang
-            {
-                return Err
-                (
-                    format!
-                    (
-                        "E_VERIFY(TYPST_G2): Raw lang tag mismatch at {}: expected {:?}, got {:?}",
-                        Path, OrigBlock.Lang, FormBlock.Lang
-                    )
-                );
-            }
-            let OrigInner = ParseTypstRawBody( & OrigBlock.Dedented_Body, OrigBlock.Parse_Mode);
-            let FormInner = ParseTypstRawBody( & FormBlock.Dedented_Body, FormBlock.Parse_Mode);
-            let InnerMode = match OrigBlock.Parse_Mode
-            {
-                Typst_Raw_Parse_Mode::Markup => SyntaxMode::Markup,
-                Typst_Raw_Parse_Mode::Code => SyntaxMode::Code,
-            };
-            let SubPath = format!("{}[raw:{}]", Path, OrigBlock.Lang);
-            CompareSubtrees( & OrigInner, & FormInner, InnerMode, & SubPath)
-        }
-        _ =>
-        {
-            let OrigText = Orig.full_text();
-            let FormText = Form.full_text();
-            if crate::types::NormalizeLineEndings(OrigText.as_str()) != crate::types::NormalizeLineEndings(FormText.as_str())
-            {
-                return Err
-                (
-                    format!
-                    (
-                        "E_VERIFY(TYPST_G2): Verbatim token mismatch for Raw at {}: expected {:?}, got {:?}",
-                        Path, TruncatePreview( & OrigText), TruncatePreview( & FormText)
-                    )
-                );
-            }
-            Ok(())
         }
     }
+
+    let CompiledOrig = BuildDocHarnessCompiledSource( & OrigEnv.Dedented_Body);
+    let CompiledForm = BuildDocHarnessCompiledSource( & FormEnv.Dedented_Body);
+    VerifyRawBodyEquivalence
+    (
+        & CompiledOrig,
+        & CompiledForm,
+        OrigEnv.Parse_Mode,
+        & format!("{}[raw:{}:compiled]", Path, OrigEnv.Lang),
+    )?;
+
+    let DisplayOrig = BuildDocHarnessDisplaySource( & OrigEnv.Dedented_Body);
+    let DisplayForm = BuildDocHarnessDisplaySource( & FormEnv.Dedented_Body);
+    VerifyRawBodyEquivalence
+    (
+        & DisplayOrig,
+        & DisplayForm,
+        OrigEnv.Parse_Mode,
+        & format!("{}[raw:{}:display]", Path, OrigEnv.Lang),
+    )
+}
+
+fn VerifyRawSubtreeEquivalence(Orig: & SyntaxNode, Form: & SyntaxNode, Path: & str) -> Result<(), String>
+{
+    if let (Some(OrigBlock), Some(FormBlock)) = (ExtractFormattableTypstRawBlock(Orig), ExtractFormattableTypstRawBlock(Form))
+    {
+        VerifyRawMetaMatch( & OrigBlock, & FormBlock, Path)?;
+        let SubPath = format!("{}[raw:{}]", Path, OrigBlock.Lang);
+        return VerifyRawBodyEquivalence( & OrigBlock.Dedented_Body, & FormBlock.Dedented_Body, OrigBlock.Parse_Mode, & SubPath);
+    }
+
+    if let (Some(OrigEnv), Some(FormEnv)) = (ExtractTypstFencedRawBlockEnvelope(Orig), ExtractTypstFencedRawBlockEnvelope(Form))
+    {
+        if HasDocHarnessDirective( & OrigEnv.Dedented_Body) || HasDocHarnessDirective( & FormEnv.Dedented_Body)
+        {
+            if crate::types::NormalizeLineEndings(Orig.full_text().as_str()) == crate::types::NormalizeLineEndings(Form.full_text().as_str())
+            {
+                return Ok(());
+            }
+            return VerifyDocHarnessRawBlockEquivalence( & OrigEnv, & FormEnv, Path);
+        }
+    }
+
+    let OrigText = Orig.full_text();
+    let FormText = Form.full_text();
+    if crate::types::NormalizeLineEndings(OrigText.as_str()) != crate::types::NormalizeLineEndings(FormText.as_str())
+    {
+        return Err
+        (
+            format!
+            (
+                "E_VERIFY(TYPST_G2): Verbatim token mismatch for Raw at {}: expected {:?}, got {:?}",
+                Path, TruncatePreview( & OrigText), TruncatePreview( & FormText)
+            )
+        );
+    }
+    Ok(())
 }
 
 fn ContentEdgeSpaceFlags(ContentNode: & SyntaxNode) -> (bool, bool)
@@ -484,7 +600,13 @@ fn TruncatePreview(S: & str) -> String
 /// and zero clumped closures).
 pub fn VerifyLafsCompliance(Source: & str) -> Result<(), String>
 {
-    let Root = typst_syntax::parse(Source);
+    VerifyLafsComplianceInMode(Source, Typst_Raw_Parse_Mode::Markup)
+}
+
+/// Gate 4 helper for validating an isolated snippet parsed in either Markup or Code mode.
+pub fn VerifyLafsComplianceInMode(Source: & str, Mode: Typst_Raw_Parse_Mode) -> Result<(), String>
+{
+    let Root = ParseTypstRawBody(Source, Mode);
     let Linked = LinkedNode::new( & Root);
     let LineMap = LineIndex::New(Source);
     CheckLafsNode( & Linked, Source, & LineMap, false, false, false, false)
@@ -588,6 +710,22 @@ fn CheckLafsNode
                 let InnerLines = LineIndex::New( & Block.Dedented_Body);
                 CheckLafsNode( & InnerLinked, & Block.Dedented_Body, & InnerLines, false, false, false, false)?;
             }
+            else if let Some(Envelope) = ExtractTypstFencedRawBlockEnvelope(Node.get())
+            {
+                if HasDocHarnessDirective( & Envelope.Dedented_Body)
+                {
+                    if let Some(Chunks) = PartitionDocHarnessChunks( & Envelope.Dedented_Body, Envelope.Parse_Mode)
+                    {
+                        for Chunk in Chunks
+                        {
+                            if let Doc_Harness_Chunk::FormatSegment(Segment) = Chunk
+                            {
+                                VerifyLafsComplianceInMode( & Segment, Envelope.Parse_Mode)?;
+                            }
+                        }
+                    }
+                }
+            }
         }
         _ => {}
     }
@@ -613,7 +751,11 @@ fn CheckLafsNode
     };
 
     let CanIntroduceHashTarget = matches!(Kind, SyntaxKind::Markup | SyntaxKind::Math | SyntaxKind::MathArgs);
-    let PropagateAtomicThroughExpr = matches!(Kind, SyntaxKind::FuncCall | SyntaxKind::FieldAccess | SyntaxKind::Contextual);
+    let PropagateAtomicThroughExpr = matches!
+    (
+        Kind,
+        SyntaxKind::FuncCall | SyntaxKind::FieldAccess | SyntaxKind::Contextual | SyntaxKind::ShowRule | SyntaxKind::Closure
+    );
     let EffectiveParentInHeader = if matches!
     (
         Kind,
@@ -834,8 +976,26 @@ fn IsFuncCallAtStmtStart(CallNode: & LinkedNode<'_>, Source: & str) -> bool
             }
             false
         }
+        SyntaxKind::ShowRule =>
+        {
+            // Transform call after `:` (`show: docs-category.with\n(\n...\n)` or `show heading: block\n(\n...\n)`).
+            if let Some(ColonNode) = Grand.children().find(| C | C.kind() == SyntaxKind::Colon)
+            {
+                let ColonEnd = ColonNode.offset() + ColonNode.len();
+                if CallNode.offset() >= ColonEnd
+                {
+                    return true;
+                }
+            }
+            false
+        }
         SyntaxKind::Closure =>
         {
+            // Arrow closure `it => func\n(\n...\n)` permits detached call Args (`is_valid_lafs_call`).
+            if Grand.children().any(| C | C.kind() == SyntaxKind::Arrow)
+            {
+                return true;
+            }
             // Function `let f(...) =\nfunc(...)` is a Closure inside LetBinding.
             if let Some(GreatGrand) = Grand.parent()
             {

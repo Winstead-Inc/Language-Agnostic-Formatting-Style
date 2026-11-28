@@ -5,16 +5,23 @@ use typst_syntax:: { SyntaxKind, SyntaxMode, SyntaxNode };
 use crate::types::Config_Settings;
 use crate::languages::typst::regime::
 {
+    BuildDocHarnessCompiledSource,
+    BuildDocHarnessDisplaySource,
     CalculateCodeBlockDepth,
     ContainsForcedBreak,
     CountCodeContainers,
     CountCodeStatements,
+    Doc_Harness_Chunk,
     ExtractFormattableTypstRawBlock,
+    ExtractTypstFencedRawBlockEnvelope,
+    HasDocHarnessDirective,
     IsDetachableMultilineContentBlock,
     ParseTypstRawBody,
+    PartitionDocHarnessChunks,
+    Typst_Fenced_Raw_Block,
     Typst_Raw_Parse_Mode,
 };
-use crate::languages::typst::verifier::VerifyRawInnerParseAndEquivalence;
+use crate::languages::typst::verifier:: { VerifyLafsComplianceInMode, VerifyRawInnerParseAndEquivalence };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Emit_Context
@@ -27,7 +34,7 @@ pub struct Emit_Context
     pub At_Stmt_Start: bool,
     pub In_Method_Chain: bool,
     pub In_Control_Header: bool,
-    pub In_Contextual: bool,
+    pub In_Interior_Expr: bool,
     pub Monolith_Only: bool,
 }
 
@@ -45,7 +52,7 @@ impl Emit_Context
             At_Stmt_Start: true,
             In_Method_Chain: false,
             In_Control_Header: false,
-            In_Contextual: false,
+            In_Interior_Expr: false,
             Monolith_Only: false,
         }
     }
@@ -420,10 +427,8 @@ impl <'a> Typst_Cst_Emitter<'a>
         self.EmitRaw( & Node.full_text());
     }
 
-    fn TryFormatTypstRawBlock(& self, Node: & SyntaxNode) -> Option<String>
+    fn ComputeRawBlockIndentAndConfig(& self, ClosingIndent: & str) -> (String, Config_Settings)
     {
-        let Block = ExtractFormattableTypstRawBlock(Node)?;
-
         let TargetBodyIndent: String = if self.IsCurrentLineOnlyWhitespace()
         {
             if let Some(LastNl) = self.Output.rfind('\n')
@@ -433,7 +438,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
         else
         {
-            Block.Closing_Indent.clone()
+            ClosingIndent.to_string()
         };
 
         let TargetIndentCols: usize = TargetBodyIndent
@@ -446,6 +451,39 @@ impl <'a> Typst_Cst_Emitter<'a>
 
         let mut InnerConfig = self.Config.clone();
         InnerConfig.Canvas_Width = EffectiveCanvas;
+        (TargetBodyIndent, InnerConfig)
+    }
+
+    fn AssembleFencedRawBlock(Block: & Typst_Fenced_Raw_Block<'_>, TargetBodyIndent: & str, FormattedInner: & str) -> String
+    {
+        let mut Assembled = String::new ();
+        Assembled.push_str(Block.Delim);
+        Assembled.push_str(Block.Lang);
+        Assembled.push('\n');
+        for Line in FormattedInner.split('\n')
+        {
+            if ! Line.is_empty()
+            {
+                Assembled.push_str(TargetBodyIndent);
+                Assembled.push_str(Line);
+            }
+            Assembled.push('\n');
+        }
+        Assembled.push_str(TargetBodyIndent);
+        Assembled.push_str(Block.Delim);
+        Assembled
+    }
+
+    fn TryFormatTypstRawBlock(& self, Node: & SyntaxNode) -> Option<String>
+    {
+        let Envelope = ExtractTypstFencedRawBlockEnvelope(Node)?;
+        if HasDocHarnessDirective( & Envelope.Dedented_Body)
+        {
+            return self.TryFormatDocHarnessRawBlock( & Envelope);
+        }
+
+        let Block = ExtractFormattableTypstRawBlock(Node)?;
+        let (TargetBodyIndent, InnerConfig) = self.ComputeRawBlockIndentAndConfig( & Block.Closing_Indent);
 
         let OrigInnerRoot = ParseTypstRawBody( & Block.Dedented_Body, Block.Parse_Mode);
         let mut FormattedInner = Typst_Cst_Emitter::New( & InnerConfig).EmitDocument( & OrigInnerRoot);
@@ -459,21 +497,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         if VerifyRawInnerParseAndEquivalence( & Block.Dedented_Body, & FormattedInner, Block.Parse_Mode).is_err()
         { return None; }
 
-        let mut Assembled = String::new ();
-        Assembled.push_str(Block.Delim);
-        Assembled.push_str(Block.Lang);
-        Assembled.push('\n');
-        for Line in FormattedInner.split('\n')
-        {
-            if ! Line.is_empty()
-            {
-                Assembled.push_str( & TargetBodyIndent);
-                Assembled.push_str(Line);
-            }
-            Assembled.push('\n');
-        }
-        Assembled.push_str( & TargetBodyIndent);
-        Assembled.push_str(Block.Delim);
+        let Assembled = Self::AssembleFencedRawBlock( & Block, & TargetBodyIndent, & FormattedInner);
 
         // Re-parse the assembled fenced block to confirm dedent, fence delim/lang, and inner CST round-trip cleanly.
         let Wrapped = format!("{}{}", TargetBodyIndent, Assembled);
@@ -487,6 +511,70 @@ impl <'a> Typst_Cst_Emitter<'a>
         if ReBlock.Delim != Block.Delim || ReBlock.Lang != Block.Lang
         { return None; }
         if VerifyRawInnerParseAndEquivalence( & Block.Dedented_Body, & ReBlock.Dedented_Body, Block.Parse_Mode).is_err()
+        { return None; }
+
+        Some(Assembled)
+    }
+
+    fn TryFormatDocHarnessRawBlock(& self, Block: & Typst_Fenced_Raw_Block<'_>) -> Option<String>
+    {
+        let Chunks = PartitionDocHarnessChunks( & Block.Dedented_Body, Block.Parse_Mode)?;
+        let (TargetBodyIndent, InnerConfig) = self.ComputeRawBlockIndentAndConfig( & Block.Closing_Indent);
+
+        let mut OutLines: Vec<String> = Vec::new ();
+        for Chunk in Chunks
+        {
+            match Chunk
+            {
+                Doc_Harness_Chunk::VerbatimLine(Line) => OutLines.push(Line),
+                Doc_Harness_Chunk::FormatSegment(Segment) =>
+                {
+                    let OrigSegRoot = ParseTypstRawBody( & Segment, Block.Parse_Mode);
+                    let mut FormattedSeg = Typst_Cst_Emitter::New( & InnerConfig).EmitDocument( & OrigSegRoot);
+                    while FormattedSeg.ends_with('\n')
+                    { FormattedSeg.pop(); }
+
+                    if VerifyRawInnerParseAndEquivalence( & Segment, & FormattedSeg, Block.Parse_Mode).is_err()
+                    { return None; }
+                    if VerifyLafsComplianceInMode( & FormattedSeg, Block.Parse_Mode).is_err()
+                    { return None; }
+
+                    for Line in FormattedSeg.split('\n')
+                    { OutLines.push(Line.to_string()); }
+                }
+            }
+        }
+
+        let FormattedInner = OutLines.join("\n");
+        let CompiledOrig = BuildDocHarnessCompiledSource( & Block.Dedented_Body);
+        let CompiledForm = BuildDocHarnessCompiledSource( & FormattedInner);
+        if VerifyRawInnerParseAndEquivalence( & CompiledOrig, & CompiledForm, Block.Parse_Mode).is_err()
+        { return None; }
+
+        let DisplayOrig = BuildDocHarnessDisplaySource( & Block.Dedented_Body);
+        let DisplayForm = BuildDocHarnessDisplaySource( & FormattedInner);
+        if VerifyRawInnerParseAndEquivalence( & DisplayOrig, & DisplayForm, Block.Parse_Mode).is_err()
+        { return None; }
+
+        let Assembled = Self::AssembleFencedRawBlock(Block, & TargetBodyIndent, & FormattedInner);
+
+        let Wrapped = format!("{}{}", TargetBodyIndent, Assembled);
+        let ReParsed = typst_syntax::parse( & Wrapped);
+        let (ReErrors, _) = ReParsed.errors_and_warnings();
+        if ReParsed.diagnosis().errors || ! ReErrors.is_empty()
+        { return None; }
+
+        let ReRaw = ReParsed.children().find(| N | N.kind() == SyntaxKind::Raw)?;
+        let ReBlock = ExtractTypstFencedRawBlockEnvelope(ReRaw)?;
+        if ReBlock.Delim != Block.Delim || ReBlock.Lang != Block.Lang
+        { return None; }
+
+        let ReCompiled = BuildDocHarnessCompiledSource( & ReBlock.Dedented_Body);
+        if VerifyRawInnerParseAndEquivalence( & CompiledOrig, & ReCompiled, Block.Parse_Mode).is_err()
+        { return None; }
+
+        let ReDisplay = BuildDocHarnessDisplaySource( & ReBlock.Dedented_Body);
+        if VerifyRawInnerParseAndEquivalence( & DisplayOrig, & ReDisplay, Block.Parse_Mode).is_err()
         { return None; }
 
         Some(Assembled)
@@ -545,7 +633,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                         At_Stmt_Start: true,
                         In_Method_Chain: false,
                         In_Control_Header: false,
-                        In_Contextual: false,
+                        In_Interior_Expr: false,
                         Monolith_Only: Ctx.Monolith_Only,
                     };
                     self.EmitNode(Next, CodeCtx);
@@ -655,7 +743,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                 if self.Monolith_Aborted
                 { return ; }
                 if Child.kind() == SyntaxKind::Markup
-                { self.EmitMarkup(Child, Emit_Context { Mode: SyntaxMode::Markup, In_Contextual: false, ..Ctx }, None); }
+                { self.EmitMarkup(Child, Emit_Context { Mode: SyntaxMode::Markup, In_Interior_Expr: false, ..Ctx }, None); }
                 else
                 { self.EmitRaw( & Child.full_text()); }
             }
@@ -683,7 +771,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     At_Stmt_Start: false,
                     In_Method_Chain: false,
                     In_Control_Header: false,
-                    In_Contextual: false,
+                    In_Interior_Expr: false,
                     Monolith_Only: false,
                 };
                 self.EmitMarkup(MarkupNode, InnerCtx, Some((OldBase, NewBaseIndent)));
@@ -740,7 +828,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     At_Stmt_Start: false,
                     In_Method_Chain: false,
                     In_Control_Header: false,
-                    In_Contextual: false,
+                    In_Interior_Expr: false,
                     Monolith_Only: false,
                 };
                 self.EmitMarkup(Child, InnerCtx, EdgeShiftDelta);
@@ -787,7 +875,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             At_Stmt_Start: false,
             In_Method_Chain: false,
             In_Control_Header: false,
-            In_Contextual: false,
+            In_Interior_Expr: false,
             Monolith_Only: Ctx.Monolith_Only,
         };
 
@@ -819,7 +907,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                         At_Stmt_Start: true,
                         In_Method_Chain: false,
                         In_Control_Header: false,
-                        In_Contextual: false,
+                        In_Interior_Expr: false,
                         Monolith_Only: Ctx.Monolith_Only,
                     };
                     self.EmitNode(Next, CodeCtx);
@@ -906,7 +994,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             At_Stmt_Start: true,
             In_Method_Chain: false,
             In_Control_Header: false,
-            In_Contextual: false,
+            In_Interior_Expr: false,
             Monolith_Only: true,
         };
         Trial.EmitNode(Node, Ctx);
@@ -1070,7 +1158,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             At_Stmt_Start: true,
             In_Method_Chain: false,
             In_Control_Header: false,
-            In_Contextual: false,
+            In_Interior_Expr: false,
             Monolith_Only: true,
         };
         Trial.EmitContainerAsMonolith(Node, Ctx);
@@ -1130,11 +1218,11 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
 
         // 2. State 2: Container Grouping / Simplified Symmetry (Sole-Child Chain)
-        // Inside `Contextual` (or an interior call without statement-start / paren context), `typst-syntax`'s
-        // `is_valid_lafs_call` requires a direct call signal (`SpaceWithNewline`, `Comma`, `Named`, etc.) inside
-        // detached `Args`, so `Args` must expand directly instead of fusing with a sole inner container.
+        // Inside `Contextual`, `ShowRule` transforms, and arrow `Closure` bodies (or any interior call without
+        // statement-start / paren context), `typst-syntax`'s `is_valid_lafs_call` requires a direct call signal
+        // (`SpaceWithNewline`, `Comma`, `Named`, etc.) inside detached `Args`, so `Args` must expand directly.
         let AllowGrouping = EffectiveDetachable
-            && ! (Kind == SyntaxKind::Args && (Ctx.In_Contextual || (! Ctx.Inside_Parens && ! Ctx.At_Stmt_Start)));
+            && ! (Kind == SyntaxKind::Args && (Ctx.In_Interior_Expr || (! Ctx.Inside_Parens && ! Ctx.At_Stmt_Start)));
         if AllowGrouping
         {
             if let Some(Chain) = self.CollectSoleChildChain(Node)
@@ -1166,7 +1254,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                             At_Stmt_Start: false,
                             In_Method_Chain: false,
                             In_Control_Header: false,
-                            In_Contextual: false,
+                            In_Interior_Expr: false,
                             Monolith_Only: false,
                         };
                         self.EmitMarkup(MarkupNode, InnerCtx, Some((OldBase, NewBaseIndent)));
@@ -1188,7 +1276,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     At_Stmt_Start: true,
                     In_Method_Chain: false,
                     In_Control_Header: false,
-                    In_Contextual: false,
+                    In_Interior_Expr: false,
                     Monolith_Only: false,
                 };
                 self.EmitContainerInteriorExpanded(Innermost, InnerCtx);
@@ -1224,7 +1312,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             At_Stmt_Start: true,
             In_Method_Chain: false,
             In_Control_Header: false,
-            In_Contextual: false,
+            In_Interior_Expr: false,
             Monolith_Only: false,
         };
         self.EmitContainerInteriorExpanded(Node, InnerCtx);
@@ -1300,7 +1388,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                 {
                     if matches!(Child.kind(), SyntaxKind::LeftParen | SyntaxKind::RightParen | SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline)
                     { continue ; }
-                    self.EmitNode(Child, Emit_Context { Inside_Parens: true, Atomic: false, In_Contextual: false, ..Ctx });
+                    self.EmitNode(Child, Emit_Context { Inside_Parens: true, Atomic: false, In_Interior_Expr: false, ..Ctx });
                 }
                 self.EmitRaw(")");
             }
@@ -1355,7 +1443,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             At_Stmt_Start: true,
             In_Method_Chain: false,
             In_Control_Header: false,
-            In_Contextual: false,
+            In_Interior_Expr: false,
             Monolith_Only: true,
         };
 
@@ -1712,7 +1800,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             At_Stmt_Start: true,
             In_Method_Chain: false,
             In_Control_Header: false,
-            In_Contextual: false,
+            In_Interior_Expr: false,
             Monolith_Only: true,
         };
 
@@ -1799,7 +1887,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             At_Stmt_Start: true,
             In_Method_Chain: false,
             In_Control_Header: false,
-            In_Contextual: false,
+            In_Interior_Expr: false,
             Monolith_Only: false,
         };
 
@@ -1938,11 +2026,12 @@ impl <'a> Typst_Cst_Emitter<'a>
         else
         { 0 };
 
-        // Inside `Contextual`, `typst-syntax` parses the contextual expression as an interior expr
-        // (`StopParBreak` without resetting `stmt_node_start`), so trailing `[...]` cannot detach onto a newline.
+        // Inside `Contextual`, `ShowRule` transforms, and arrow `Closure` bodies, `typst-syntax` evaluates the
+        // body as an interior expr (`StopParBreak` without advancing `stmt_node_start`), so trailing `[...]`
+        // cannot detach onto a newline (`at_bracket` / `allow_newline_bracket` reject `\n[`).
         let AllowContentBreak = (! Ctx.Atomic || Ctx.Hash_At_Line_Start)
             && (Ctx.Inside_Parens || Ctx.At_Stmt_Start)
-            && ! Ctx.In_Contextual;
+            && ! Ctx.In_Interior_Expr;
 
         for Child in & Children[ContentStart..]
         {
@@ -2376,8 +2465,15 @@ impl <'a> Typst_Cst_Emitter<'a>
                 }
                 _ if SeenSep =>
                 {
-                    let IsInLetClosure = HasEq && ! HasArrow;
-                    self.EmitRhsBody(Child, Ctx, IsInLetClosure);
+                    if HasArrow
+                    {
+                        self.EmitInteriorExprBody(Child, Ctx);
+                    }
+                    else
+                    {
+                        let IsInLetClosure = HasEq;
+                        self.EmitRhsBody(Child, Ctx, IsInLetClosure);
+                    }
                 }
                 _ if Child.kind() == SyntaxKind::CodeBlock =>
                 {
@@ -2529,7 +2625,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                 At_Stmt_Start: true,
                 In_Method_Chain: false,
                 In_Control_Header: false,
-                In_Contextual: false,
+                In_Interior_Expr: false,
                 Monolith_Only: false,
             };
             self.EmitIndent(SubCtx.Indent_Level);
@@ -2538,7 +2634,37 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
 
         self.EmitSpaceInCode();
-        self.EmitNode(Body, Emit_Context { Atomic: false, At_Stmt_Start: false, ..Ctx });
+        self.EmitNode(Body, Emit_Context { Atomic: Ctx.Atomic && ! Ctx.Hash_At_Line_Start, At_Stmt_Start: false, ..Ctx });
+    }
+
+    /// Emits the body expression inside `Contextual`, `ShowRule` transforms, or arrow `Closure` bodies
+    /// (`is_interior_expr == true` under `StopParBreak`), allowing multiline `FuncCall` parens to detach cleanly
+    /// while preserving `In_Interior_Expr: true`.
+    fn EmitInteriorExprBody(& mut self, Body: & SyntaxNode, Ctx: Emit_Context)
+    {
+        let InteriorCtx = Emit_Context { In_Interior_Expr: true, ..Ctx };
+        if Body.kind() == SyntaxKind::FuncCall
+            && (! Ctx.Atomic || Ctx.Hash_At_Line_Start)
+            && ! Ctx.In_Control_Header
+            && ! Ctx.Monolith_Only
+        {
+            let CurrentStart = self.EffectiveStartCol(Ctx.Indent_Level);
+            let Remaining = self.Config.Canvas_Width.saturating_sub(CurrentStart + 1);
+            if let Some(Mono) = self.TryRenderMonolith(Body, SyntaxMode::Code, Remaining)
+            {
+                self.EmitSpaceInCode();
+                self.EmitRaw( & Mono);
+            }
+            else
+            {
+                self.EmitSpaceInCode();
+                self.EmitNode(Body, Emit_Context { Atomic: false, At_Stmt_Start: true, ..InteriorCtx });
+            }
+        }
+        else
+        {
+            self.EmitRhsBody(Body, InteriorCtx, false);
+        }
     }
 
     fn EmitSetRule(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
@@ -2618,7 +2744,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                 }
                 _ =>
                 {
-                    self.EmitRhsBody(Child, Ctx, false);
+                    self.EmitInteriorExprBody(Child, Ctx);
                 }
             }
         }
@@ -2645,25 +2771,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                 }
                 _ =>
                 {
-                    if Child.kind() == SyntaxKind::FuncCall && (! Ctx.Atomic || Ctx.Hash_At_Line_Start) && ! Ctx.In_Control_Header && ! Ctx.Monolith_Only
-                    {
-                        let CurrentStart = self.EffectiveStartCol(Ctx.Indent_Level);
-                        let Remaining = self.Config.Canvas_Width.saturating_sub(CurrentStart + 1);
-                        if let Some(Mono) = self.TryRenderMonolith(Child, SyntaxMode::Code, Remaining)
-                        {
-                            self.EmitSpaceInCode();
-                            self.EmitRaw( & Mono);
-                        }
-                        else
-                        {
-                            self.EmitSpaceInCode();
-                            self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: true, In_Contextual: true, ..Ctx });
-                        }
-                    }
-                    else
-                    {
-                        self.EmitRhsBody(Child, Emit_Context { In_Contextual: true, ..Ctx }, false);
-                    }
+                    self.EmitInteriorExprBody(Child, Ctx);
                 }
             }
         }
