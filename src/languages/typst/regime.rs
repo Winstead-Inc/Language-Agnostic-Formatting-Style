@@ -674,55 +674,56 @@ fn SubtreeHasMultilineStrOrRaw(Node: & SyntaxNode) -> bool
     Node.children().any(SubtreeHasMultilineStrOrRaw)
 }
 
-fn NormalizeCommonRawIndent(Lines: & [& str], Mode: Typst_Raw_Parse_Mode) -> String
+fn NormalizeCommonRawIndent(Lines: & [ & str], Mode: Typst_Raw_Parse_Mode) -> String
 {
     let RawJoined = Lines.join("\n");
     if RawJoined.trim().is_empty()
     { return RawJoined; }
 
-    let NonBlank: Vec<& str> = Lines.iter().copied().filter(| L | ! L.trim().is_empty()).collect();
+    let NonBlank: Vec< & str> = Lines.iter().copied().filter( | L | ! L.trim().is_empty()).collect();
     let MinWsBytes = NonBlank
-        .iter()
-        .map(| L | L.len() - L.trim_start().len())
-        .min()
-        .unwrap_or(0);
+   .iter()
+   .map( | L | L.len() - L.trim_start().len())
+   .min()
+   .unwrap_or(0);
     if MinWsBytes == 0
     { return RawJoined; }
 
     let FirstPrefix = & NonBlank[0][..MinWsBytes];
     let CommonBytes = NonBlank
-        .iter()
-        .map(| L |
+   .iter()
+   .map
+    (
+        | L |
         {
             FirstPrefix
-                .char_indices()
-                .zip(L.chars())
-                .take_while(| ((_, A), B) | * A == * B)
-                .last()
-                .map_or(0, | ((Idx, C), _) | Idx + C.len_utf8())
-        })
-        .min()
-        .unwrap_or(0);
+           .char_indices()
+           .zip(L.chars())
+           .take_while( | ((_, A), B) | * A == * B)
+           .last()
+           .map_or(0, | ((Idx, C), _) | Idx + C.len_utf8())
+        }
+    )
+   .min()
+   .unwrap_or(0);
     if CommonBytes == 0
     { return RawJoined; }
 
     let HasMultilineStr = if HasDocHarnessDirective( & RawJoined)
     {
         SubtreeHasMultilineStrOrRaw( & ParseTypstRawBody( & BuildDocHarnessCompiledSource( & RawJoined), Mode))
-            || SubtreeHasMultilineStrOrRaw( & ParseTypstRawBody( & BuildDocHarnessDisplaySource( & RawJoined), Mode))
+        || SubtreeHasMultilineStrOrRaw( & ParseTypstRawBody( & BuildDocHarnessDisplaySource( & RawJoined), Mode))
     }
     else
-    {
-        SubtreeHasMultilineStrOrRaw( & ParseTypstRawBody( & RawJoined, Mode))
-    };
+    { SubtreeHasMultilineStrOrRaw( & ParseTypstRawBody( & RawJoined, Mode)) };
     if HasMultilineStr
     { return RawJoined; }
 
     Lines
-        .iter()
-        .map(| L | if L.trim().is_empty() { "" } else { & L[CommonBytes..] })
-        .collect::<Vec<& str>>()
-        .join("\n")
+   .iter()
+   .map( | L | if L.trim().is_empty() { "" } else { & L[CommonBytes..] })
+   .collect::<Vec< & str>>()
+   .join("\n")
 }
 
 /// Extracts fence metadata and dedented body from a multiline Typst raw block (`example`, `typ`,

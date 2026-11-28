@@ -1164,7 +1164,10 @@ fn Test_Typst_Preview_Source_Unlabeled_Raw_And_Run_Failsafe()
     );
     assert!
     (
-        Formatted.contains("    >>> #let ok(x) = { x + 1 }\n    #ok(1)\n    >>> #let kept(y) = {\n    >>>   y + 1\n    >>> }\n    >>> #rect[\n    Hello *world*\n    >>> ]\n    #let nums = (1, 2)\n"),
+        Formatted.contains
+        (
+            "    >>> #let ok(x) = { x + 1 }\n    #ok(1)\n    >>> #let kept(y) = {\n    >>>   y + 1\n    >>> }\n    >>> #rect[\n    Hello *world*\n    >>> ]\n    #let nums = (1, 2)\n"
+        ),
         "Expected valid >>> and visible runs to format aligned to fence while partial >>> run preserves verbatim:\n{}",
         Formatted
     );
@@ -1209,7 +1212,7 @@ fn Test_Typst_CodeBlock_Monolith_Preserves_Semicolon_Before_Bracket_Or_Paren()
     Config.Canvas_Width = 120;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("CodeBlock monolith semicolon preservation 4-gate check failed");
+   .expect("CodeBlock monolith semicolon preservation 4-gate check failed");
 
     assert!
     (
@@ -1218,24 +1221,16 @@ fn Test_Typst_CodeBlock_Monolith_Preserves_Semicolon_Before_Bracket_Or_Paren()
         Formatted
     );
     assert!
-    (
-        Formatted.contains("#{ box(it.fill, width: 1fr); [] }"),
-        "Expected explicit semicolon preserved between box(...) and [] in Monolith:\n{}",
-        Formatted
-    );
+    (Formatted.contains("#{ box(it.fill, width: 1fr); [] }"), "Expected explicit semicolon preserved between box(...) and [] in Monolith:\n{}", Formatted);
     assert!
-    (
-        Formatted.contains("#{ foo(1); (a, b) }"),
-        "Expected semicolon between foo(1) and (a, b) when collapsing CodeBlock to Monolith:\n{}",
-        Formatted
-    );
+    (Formatted.contains("#{ foo(1); (a, b) }"), "Expected semicolon between foo(1) and (a, b) when collapsing CodeBlock to Monolith:\n{}", Formatted);
 
     let mut NoEmptyConfig = Config.clone();
     NoEmptyConfig.Preserve_Empty_Lines = false;
     NoEmptyConfig.Max_Blank_Lines = 0;
     let ExpandedMultiline = "#{ \n  box(it.fill, width: 1fr)\n\n  [ ]\n  alpha\n  beta\n  gamma\n  delta\n}\n";
     let FormattedExpanded = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(ExpandedMultiline, & NoEmptyConfig)
-        .expect("Expanded CodeBlock semicolon guard with Preserve_Empty_Lines=false failed");
+   .expect("Expanded CodeBlock semicolon guard with Preserve_Empty_Lines=false failed");
     assert!
     (
         FormattedExpanded.contains("    box(it.fill, width: 1fr);\n    [ ]"),

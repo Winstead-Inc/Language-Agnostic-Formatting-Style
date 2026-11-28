@@ -1837,11 +1837,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                 {
                     SyntaxKind::SpaceNoNewline => { J += 1; }
                     SyntaxKind::Semicolon =>
-                    {
-                        self.TrimCodeTrailingSpaceBeforePunct();
-                        self.EmitRaw(";");
-                        J += 1;
-                    }
+                    { self.TrimCodeTrailingSpaceBeforePunct(); self.EmitRaw(";"); J += 1; }
                     SyntaxKind::BlockComment =>
                     { self.EmitSpaceInCode(); self.EmitRaw(Children[J].leaf_text()); J += 1; }
                     SyntaxKind::LineComment =>
@@ -1850,7 +1846,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                 }
             }
 
-            if ! SawSemicolon && (! self.Config.Preserve_Empty_Lines || self.Config.Max_Blank_Lines == 0) && NextCodeItemStartsWithBracketOrParen( & Children[J..])
+            if ! SawSemicolon && ( ! self.Config.Preserve_Empty_Lines || self.Config.Max_Blank_Lines == 0) && NextCodeItemStartsWithBracketOrParen( & Children[J..])
             {
                 self.TrimCodeTrailingSpaceBeforePunct();
                 self.EmitRaw(";");
@@ -2841,19 +2837,11 @@ impl <'a> Typst_Cst_Emitter<'a>
 fn FirstNonTriviaLeafKind(Node: & SyntaxNode) -> Option<SyntaxKind>
 {
     if Node.children().len() == 0
-    {
-        if Node.kind().is_trivia()
-        { None }
-        else
-        { Some(Node.kind()) }
-    }
+    { if Node.kind().is_trivia() { None } else { Some(Node.kind()) } }
     else
     {
         for Child in Node.children()
-        {
-            if let Some(Kind) = FirstNonTriviaLeafKind(Child)
-            { return Some(Kind); }
-        }
+        { if let Some(Kind) = FirstNonTriviaLeafKind(Child) { return Some(Kind); } }
         None
     }
 }
