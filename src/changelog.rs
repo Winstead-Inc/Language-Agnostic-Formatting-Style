@@ -47,7 +47,7 @@ impl Changelog_Generator
         Cmd.args(["log", & format ! ("-n{}", Limit), "--pretty=format:%h|%s"]);
         Cmd.stdout(Stdio::piped()).stderr(Stdio::null());
 
-        #[cfg(windows)]
+       #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -61,21 +61,10 @@ impl Changelog_Generator
 
         let Some(mut StdoutPipe) = Child.stdout.take()
         else
-        {
-            let _ = Child.kill();
-            let _ = Child.wait();
-            return Commits;
-        };
+        { let _ = Child.kill(); let _ = Child.wait(); return Commits; };
 
         let ReaderHandle = std::thread::spawn
-        (
-            move ||
-            {
-                let mut Buf = Vec:: new ();
-                let _ = StdoutPipe.read_to_end( & mut Buf);
-                Buf
-            }
-        );
+        (move || { let mut Buf = Vec::new (); let _ = StdoutPipe.read_to_end( & mut Buf); Buf });
 
         let Deadline = Instant::now() + Duration::from_secs(15);
         let Status = loop
@@ -86,19 +75,11 @@ impl Changelog_Generator
                 Ok(None) =>
                 {
                     if Instant::now() >= Deadline
-                    {
-                        let _ = Child.kill();
-                        let _ = Child.wait();
-                        break None;
-                    }
+                    { let _ = Child.kill(); let _ = Child.wait(); break None; }
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 Err(_) =>
-                {
-                    let _ = Child.kill();
-                    let _ = Child.wait();
-                    break None;
-                }
+                { let _ = Child.kill(); let _ = Child.wait(); break None; }
             }
         };
 

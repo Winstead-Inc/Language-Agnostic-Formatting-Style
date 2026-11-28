@@ -400,10 +400,7 @@ impl <'a> Lexer_Scanner<'a>
             if Ch == '\r'
             {
                 if self.PeekAhead(1) == Some('\n')
-                {
-                    self.Advance();
-                    continue;
-                }
+                { self.Advance(); continue ; }
                 let Trimmed = Result.trim_end();
                 if Trimmed.ends_with('\\') { self.Advance(); Result.push('\n'); continue ; }
                 break;

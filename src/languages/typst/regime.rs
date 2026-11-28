@@ -4,12 +4,7 @@ use typst_syntax:: { LinkedNode, SyntaxKind, SyntaxMode, SyntaxNode, ast, ast::A
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Typst_Formatting_Regime
-{
-    CodeMode,
-    MarkupMode,
-    MathMode,
-    VerbatimAtomic,
-}
+{ CodeMode, MarkupMode, MathMode, VerbatimAtomic, }
 
 /// Exhaustively classifies every single `SyntaxKind` variant from `typst-syntax`
 /// into one of the four formatting regimes given the active `SyntaxMode`.
@@ -44,10 +39,7 @@ pub fn ClassifySyntaxKind(Kind: SyntaxKind, Mode: SyntaxMode) -> Typst_Formattin
         SyntaxKind::Markup => Typst_Formatting_Regime::MarkupMode,
         SyntaxKind::Text => Typst_Formatting_Regime::VerbatimAtomic,
         SyntaxKind::Linebreak => match Mode
-        {
-            SyntaxMode::Math => Typst_Formatting_Regime::MathMode,
-            SyntaxMode::Markup | SyntaxMode::Code => Typst_Formatting_Regime::MarkupMode,
-        },
+        { SyntaxMode::Math => Typst_Formatting_Regime::MathMode, SyntaxMode::Markup | SyntaxMode::Code => Typst_Formatting_Regime::MarkupMode, },
         SyntaxKind::Escape => Typst_Formatting_Regime::VerbatimAtomic,
         SyntaxKind::Shorthand => Typst_Formatting_Regime::VerbatimAtomic,
         SyntaxKind::SmartQuote => Typst_Formatting_Regime::VerbatimAtomic,
@@ -95,35 +87,17 @@ pub fn ClassifySyntaxKind(Kind: SyntaxKind, Mode: SyntaxMode) -> Typst_Formattin
         SyntaxKind::LeftBrace => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::RightBrace => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::LeftBracket => match Mode
-        {
-            SyntaxMode::Code => Typst_Formatting_Regime::CodeMode,
-            SyntaxMode::Markup | SyntaxMode::Math => Typst_Formatting_Regime::MarkupMode,
-        },
+        { SyntaxMode::Code => Typst_Formatting_Regime::CodeMode, SyntaxMode::Markup | SyntaxMode::Math => Typst_Formatting_Regime::MarkupMode, },
         SyntaxKind::RightBracket => match Mode
-        {
-            SyntaxMode::Code => Typst_Formatting_Regime::CodeMode,
-            SyntaxMode::Markup | SyntaxMode::Math => Typst_Formatting_Regime::MarkupMode,
-        },
+        { SyntaxMode::Code => Typst_Formatting_Regime::CodeMode, SyntaxMode::Markup | SyntaxMode::Math => Typst_Formatting_Regime::MarkupMode, },
         SyntaxKind::LeftParen => match Mode
-        {
-            SyntaxMode::Math => Typst_Formatting_Regime::MathMode,
-            SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode,
-        },
+        { SyntaxMode::Math => Typst_Formatting_Regime::MathMode, SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode, },
         SyntaxKind::RightParen => match Mode
-        {
-            SyntaxMode::Math => Typst_Formatting_Regime::MathMode,
-            SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode,
-        },
+        { SyntaxMode::Math => Typst_Formatting_Regime::MathMode, SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode, },
         SyntaxKind::Comma => match Mode
-        {
-            SyntaxMode::Math => Typst_Formatting_Regime::MathMode,
-            SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode,
-        },
+        { SyntaxMode::Math => Typst_Formatting_Regime::MathMode, SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode, },
         SyntaxKind::Semicolon => match Mode
-        {
-            SyntaxMode::Math => Typst_Formatting_Regime::MathMode,
-            SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode,
-        },
+        { SyntaxMode::Math => Typst_Formatting_Regime::MathMode, SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode, },
         SyntaxKind::Colon => match Mode
         {
             SyntaxMode::Markup => Typst_Formatting_Regime::MarkupMode,
@@ -131,10 +105,7 @@ pub fn ClassifySyntaxKind(Kind: SyntaxKind, Mode: SyntaxMode) -> Typst_Formattin
             SyntaxMode::Code => Typst_Formatting_Regime::CodeMode,
         },
         SyntaxKind::Star => match Mode
-        {
-            SyntaxMode::Markup => Typst_Formatting_Regime::MarkupMode,
-            SyntaxMode::Code | SyntaxMode::Math => Typst_Formatting_Regime::CodeMode,
-        },
+        { SyntaxMode::Markup => Typst_Formatting_Regime::MarkupMode, SyntaxMode::Code | SyntaxMode::Math => Typst_Formatting_Regime::CodeMode, },
         SyntaxKind::Underscore => match Mode
         {
             SyntaxMode::Markup => Typst_Formatting_Regime::MarkupMode,
@@ -145,16 +116,10 @@ pub fn ClassifySyntaxKind(Kind: SyntaxKind, Mode: SyntaxMode) -> Typst_Formattin
         SyntaxKind::Plus => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::Minus => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::Slash => match Mode
-        {
-            SyntaxMode::Math => Typst_Formatting_Regime::MathMode,
-            SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode,
-        },
+        { SyntaxMode::Math => Typst_Formatting_Regime::MathMode, SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode, },
         SyntaxKind::Hat => Typst_Formatting_Regime::MathMode,
         SyntaxKind::Dot => match Mode
-        {
-            SyntaxMode::Math => Typst_Formatting_Regime::MathMode,
-            SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode,
-        },
+        { SyntaxMode::Math => Typst_Formatting_Regime::MathMode, SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode, },
         SyntaxKind::Eq => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::EqEq => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::ExclEq => Typst_Formatting_Regime::CodeMode,
@@ -167,10 +132,7 @@ pub fn ClassifySyntaxKind(Kind: SyntaxKind, Mode: SyntaxMode) -> Typst_Formattin
         SyntaxKind::StarEq => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::SlashEq => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::Dots => match Mode
-        {
-            SyntaxMode::Math => Typst_Formatting_Regime::MathMode,
-            SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode,
-        },
+        { SyntaxMode::Math => Typst_Formatting_Regime::MathMode, SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode, },
         SyntaxKind::Arrow => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::Root => Typst_Formatting_Regime::MathMode,
         SyntaxKind::Bang => Typst_Formatting_Regime::MathMode,
@@ -211,10 +173,7 @@ pub fn ClassifySyntaxKind(Kind: SyntaxKind, Mode: SyntaxMode) -> Typst_Formattin
         SyntaxKind::Array => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::Dict => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::Named => match Mode
-        {
-            SyntaxMode::Math => Typst_Formatting_Regime::MathMode,
-            SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode,
-        },
+        { SyntaxMode::Math => Typst_Formatting_Regime::MathMode, SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode, },
         SyntaxKind::Keyed => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::Unary => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::Binary => Typst_Formatting_Regime::CodeMode,
@@ -222,10 +181,7 @@ pub fn ClassifySyntaxKind(Kind: SyntaxKind, Mode: SyntaxMode) -> Typst_Formattin
         SyntaxKind::FuncCall => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::Args => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::Spread => match Mode
-        {
-            SyntaxMode::Math => Typst_Formatting_Regime::MathMode,
-            SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode,
-        },
+        { SyntaxMode::Math => Typst_Formatting_Regime::MathMode, SyntaxMode::Code | SyntaxMode::Markup => Typst_Formatting_Regime::CodeMode, },
         SyntaxKind::Closure => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::Params => Typst_Formatting_Regime::CodeMode,
         SyntaxKind::LetBinding => Typst_Formatting_Regime::CodeMode,
@@ -301,7 +257,7 @@ pub fn ContainsForcedBreak(Node: & SyntaxNode, Mode: SyntaxMode) -> bool
         SyntaxKind::BlockComment | SyntaxKind::Str | SyntaxKind::Raw => Node.full_text().contains('\n'),
         SyntaxKind::Linebreak | SyntaxKind::Parbreak => true,
         SyntaxKind::Equation | SyntaxKind::Math => Node.full_text().contains('\n'),
-        SyntaxKind::ContentBlock => Node.children().any(| C | ContainsForcedBreak(C, SyntaxMode::Markup)),
+        SyntaxKind::ContentBlock => Node.children().any( | C | ContainsForcedBreak(C, SyntaxMode::Markup)),
         SyntaxKind::SpaceWithNewline => Mode != SyntaxMode::Code,
         _ =>
         {
@@ -314,10 +270,7 @@ pub fn ContainsForcedBreak(Node: & SyntaxNode, Mode: SyntaxMode) -> bool
                 _ => Mode,
             };
             for Child in Node.children()
-            {
-                if ContainsForcedBreak(Child, ChildMode)
-                { return true; }
-            }
+            { if ContainsForcedBreak(Child, ChildMode) { return true; } }
             false
         }
     }
@@ -335,17 +288,14 @@ pub fn IsDetachableMultilineContentBlock(Node: & SyntaxNode) -> bool
     if Children[0].kind() != SyntaxKind::LeftBracket || Children[Children.len() - 1].kind() != SyntaxKind::RightBracket
     { return false; }
 
-    let MarkupNode = match Children.iter().find(| C | C.kind() == SyntaxKind::Markup)
-    {
-        Some(M) => M,
-        None => return false,
-    };
+    let MarkupNode = match Children.iter().find( | C | C.kind() == SyntaxKind::Markup)
+    { Some(M) => M, None => return false, };
     let MChildren = MarkupNode.children().as_slice();
     if MChildren.is_empty()
     { return false; }
 
-    let StartsWithNewline = matches!(MChildren.first().map(| N | N.kind()), Some(SyntaxKind::SpaceWithNewline | SyntaxKind::Parbreak));
-    let EndsWithNewline = matches!(MChildren.last().map(| N | N.kind()), Some(SyntaxKind::SpaceWithNewline | SyntaxKind::Parbreak));
+    let StartsWithNewline = matches!(MChildren.first().map( | N | N.kind()), Some(SyntaxKind::SpaceWithNewline | SyntaxKind::Parbreak));
+    let EndsWithNewline = matches!(MChildren.last().map( | N | N.kind()), Some(SyntaxKind::SpaceWithNewline | SyntaxKind::Parbreak));
 
     StartsWithNewline && EndsWithNewline
 }
@@ -354,22 +304,16 @@ pub fn IsDetachableMultilineContentBlock(Node: & SyntaxNode) -> bool
 pub fn CountCodeStatements(Node: & SyntaxNode) -> usize
 {
     let CodeNode = if Node.kind() == SyntaxKind::CodeBlock
-    {
-        match Node.children().find(| C | C.kind() == SyntaxKind::Code)
-        {
-            Some(C) => C,
-            None => return 0,
-        }
-    }
+    { match Node.children().find( | C | C.kind() == SyntaxKind::Code) { Some(C) => C, None => return 0, } }
     else if Node.kind() == SyntaxKind::Code
     { Node }
     else
     { return 0; };
 
     CodeNode
-        .children()
-        .filter(| C | ! C.kind().is_trivia() && C.kind() != SyntaxKind::Semicolon)
-        .count()
+   .children()
+   .filter( | C | ! C.kind().is_trivia() && C.kind() != SyntaxKind::Semicolon)
+   .count()
 }
 
 /// Counts maximum nested `CodeBlock` depth inside a CST node.
@@ -377,11 +321,7 @@ pub fn CalculateCodeBlockDepth(Node: & SyntaxNode) -> usize
 {
     let mut MaxChild = 0;
     for Child in Node.children()
-    {
-        let D = CalculateCodeBlockDepth(Child);
-        if D > MaxChild
-        { MaxChild = D; }
-    }
+    { let D = CalculateCodeBlockDepth(Child); if D > MaxChild { MaxChild = D; } }
     if Node.kind() == SyntaxKind::CodeBlock
     { 1 + MaxChild }
     else
@@ -401,12 +341,7 @@ pub fn CountCodeContainers(Node: & SyntaxNode) -> usize
         | SyntaxKind::Params
         | SyntaxKind::Destructuring => 1,
         SyntaxKind::Args =>
-        {
-            if Node.children().any(| C | C.kind() == SyntaxKind::LeftParen)
-            { 1 }
-            else
-            { 0 }
-        }
+        { if Node.children().any( | C | C.kind() == SyntaxKind::LeftParen) { 1 } else { 0 } }
         _ => 0,
     };
 
@@ -419,45 +354,25 @@ pub fn CountCodeContainers(Node: & SyntaxNode) -> usize
 /// Parse mode for recursively formattable fenced Typst raw blocks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Typst_Raw_Parse_Mode
-{
-    Markup,
-    Code,
-}
+{ Markup, Code, }
 
 /// Extracted components of a formattable multiline fenced Typst raw block.
 #[derive(Debug, Clone)]
 pub struct Typst_Fenced_Raw_Block<'a>
-{
-    pub Delim: &'a str,
-    pub Lang: &'a str,
-    pub Parse_Mode: Typst_Raw_Parse_Mode,
-    pub Closing_Indent: String,
-    pub Dedented_Body: String,
-}
+{ pub Delim: & 'a str, pub Lang: & 'a str, pub Parse_Mode: Typst_Raw_Parse_Mode, pub Closing_Indent: String, pub Dedented_Body: String, }
 
 /// Maps recognized Typst raw language tags to their inner parse regime.
 pub fn ClassifyTypstRawLang(Lang: & str) -> Option<Typst_Raw_Parse_Mode>
 {
     match Lang
-    {
-        "example" | "typ" | "typst" => Some(Typst_Raw_Parse_Mode::Markup),
-        "examplec" | "typc" => Some(Typst_Raw_Parse_Mode::Code),
-        _ => None,
-    }
+    { "example" | "typ" | "typst" => Some(Typst_Raw_Parse_Mode::Markup), "examplec" | "typc" => Some(Typst_Raw_Parse_Mode::Code), _ => None, }
 }
 
 /// Maps an optional Typst raw language tag to its inner parse regime, allowing
 /// unlabeled blocks (`None`) to parse as `Markup` when explicitly authorized by
 /// an enclosing `#example(...)`, `#preview(...)`, or `#source(...)` call context.
-pub fn ClassifyTypstRawLangWithContext(Lang: Option<& str>, AllowUnlabeledMarkup: bool) -> Option<Typst_Raw_Parse_Mode>
-{
-    match Lang
-    {
-        Some(Tag) => ClassifyTypstRawLang(Tag),
-        None if AllowUnlabeledMarkup => Some(Typst_Raw_Parse_Mode::Markup),
-        None => None,
-    }
-}
+pub fn ClassifyTypstRawLangWithContext(Lang: Option< & str>, AllowUnlabeledMarkup: bool) -> Option<Typst_Raw_Parse_Mode>
+{ match Lang { Some(Tag) => ClassifyTypstRawLang(Tag), None if AllowUnlabeledMarkup => Some(Typst_Raw_Parse_Mode::Markup), None => None, } }
 
 /// Returns true if `CallNode` is a `FuncCall` whose callee identifier or field
 /// name ends with `example`, `preview`, or `source`.
@@ -471,14 +386,14 @@ pub fn IsTypstDocExampleCallee(CallNode: & SyntaxNode) -> bool
     { return false; };
 
     let CalleeNode = CallAst.callee().to_untyped();
-    let Name: Option<& str> = match CalleeNode.kind()
+    let Name: Option< & str> = match CalleeNode.kind()
     {
         SyntaxKind::Ident => Some(CalleeNode.leaf_text().as_str()),
-        SyntaxKind::FieldAccess => ast::FieldAccess::from_untyped(CalleeNode).map(| FA | FA.field().get().as_str()),
+        SyntaxKind::FieldAccess => ast::FieldAccess::from_untyped(CalleeNode).map( | FA | FA.field().get ().as_str()),
         _ => None,
     };
 
-    Name.is_some_and(| N | N.ends_with("example") || N.ends_with("preview") || N.ends_with("source"))
+    Name.is_some_and( | N | N.ends_with("example") || N.ends_with("preview") || N.ends_with("source"))
 }
 
 /// Returns true if `RawNode` sits directly inside `Args` (positional or named)
@@ -508,22 +423,16 @@ pub fn IsRawInTypstDocExampleArgs(RawNode: & LinkedNode<'_>) -> bool
     else
     { return false; };
 
-    IsTypstDocExampleCallee(CallNode.get())
+    IsTypstDocExampleCallee(CallNode.get ())
 }
 
 /// Parses an extracted raw block body using the corresponding `typst-syntax` entry point.
 pub fn ParseTypstRawBody(Body: & str, Mode: Typst_Raw_Parse_Mode) -> SyntaxNode
-{
-    match Mode
-    {
-        Typst_Raw_Parse_Mode::Markup => typst_syntax::parse(Body),
-        Typst_Raw_Parse_Mode::Code => typst_syntax::parse_code(Body),
-    }
-}
+{ match Mode { Typst_Raw_Parse_Mode::Markup => typst_syntax::parse(Body), Typst_Raw_Parse_Mode::Code => typst_syntax::parse_code(Body), } }
 
 /// Strips a Typst doc-harness line marker (`>>>` or `<<<`) plus one optional separating space
 /// while preserving any additional semantic indentation after the marker.
-fn StripDocHarnessMarker<'a>(Line: &'a str, Marker: & str) -> Option<&'a str>
+fn StripDocHarnessMarker<'a>(Line: & 'a str, Marker: & str) -> Option< & 'a str>
 {
     let Trimmed = Line.trim_start();
     let Rest = Trimmed.strip_prefix(Marker)?;
@@ -531,22 +440,17 @@ fn StripDocHarnessMarker<'a>(Line: &'a str, Marker: & str) -> Option<&'a str>
 }
 
 fn IsDocHarnessDirectiveLine(Line: & str) -> bool
-{
-    let Trimmed = Line.trim_start();
-    Trimmed.starts_with(">>>") || Trimmed.starts_with("<<<")
-}
+{ let Trimmed = Line.trim_start(); Trimmed.starts_with(">>>") || Trimmed.starts_with("<<<") }
 
 /// Returns true if any line in `Body` starts (after leading whitespace) with Typst doc-harness
 /// directives (`>>>` or `<<<`).
 pub fn HasDocHarnessDirective(Body: & str) -> bool
-{
-    Body.lines().any(IsDocHarnessDirectiveLine)
-}
+{ Body.lines().any(IsDocHarnessDirectiveLine) }
 
 /// Builds the compile-time source view of a doc-harness body (`>>>` markers stripped, `<<<` lines omitted).
 pub fn BuildDocHarnessCompiledSource(Body: & str) -> String
 {
-    let mut OutLines: Vec<& str> = Vec::new ();
+    let mut OutLines: Vec< & str> = Vec:: new ();
     for Line in Body.split('\n')
     {
         let Trimmed = Line.trim_start();
@@ -563,7 +467,7 @@ pub fn BuildDocHarnessCompiledSource(Body: & str) -> String
 /// Builds the display-time source view of a doc-harness body (`<<<` markers stripped, `>>>` lines omitted).
 pub fn BuildDocHarnessDisplaySource(Body: & str) -> String
 {
-    let mut OutLines: Vec<& str> = Vec::new ();
+    let mut OutLines: Vec< & str> = Vec:: new ();
     for Line in Body.split('\n')
     {
         let Trimmed = Line.trim_start();
@@ -580,41 +484,23 @@ pub fn BuildDocHarnessDisplaySource(Body: & str) -> String
 /// Directive marker kind inside a Typst documentation harness raw block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Doc_Harness_Marker
-{
-    Compiled,
-    Display,
-}
+{ Compiled, Display, }
 
 impl Doc_Harness_Marker
 {
-    pub fn AsStr(self) -> &'static str
-    {
-        match self
-        {
-            Doc_Harness_Marker::Compiled => ">>>",
-            Doc_Harness_Marker::Display => "<<<",
-        }
-    }
+    pub fn AsStr(self) -> & 'static str
+    { match self { Doc_Harness_Marker::Compiled => ">>>", Doc_Harness_Marker::Display => "<<<", } }
 }
 
 /// A contiguous `>>>` or `<<<` directive run extracted for independent parsing and formatting.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Doc_Harness_Directive_Run
-{
-    pub Marker: Doc_Harness_Marker,
-    pub Base_Indent: String,
-    pub Stripped_Source: String,
-    pub Original_Lines: Vec<String>,
-}
+{ pub Marker: Doc_Harness_Marker, pub Base_Indent: String, pub Stripped_Source: String, pub Original_Lines: Vec<String>, }
 
 /// A line or contiguous formattable segment extracted from a doc-harness raw block (`>>>` / `<<<`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Doc_Harness_Chunk
-{
-    VerbatimLine(String),
-    FormatSegment(String),
-    FormatDirectiveRun(Doc_Harness_Directive_Run),
-}
+{ VerbatimLine(String), FormatSegment(String), FormatDirectiveRun(Doc_Harness_Directive_Run), }
 
 fn HasParseErrors(Text: & str, Mode: Typst_Raw_Parse_Mode) -> bool
 {
@@ -635,65 +521,44 @@ fn ClassifyDirectiveLine(Line: & str) -> Option<Doc_Harness_Marker>
 }
 
 fn LeadingWhitespaceSlice(Line: & str) -> & str
-{
-    let TrimmedLen = Line.trim_start().len();
-    & Line[..Line.len() - TrimmedLen]
-}
+{ let TrimmedLen = Line.trim_start().len(); & Line[..Line.len() - TrimmedLen] }
 
-fn TryBuildDirectiveRun(RunLines: & [& str], Marker: Doc_Harness_Marker, Mode: Typst_Raw_Parse_Mode, Chunks: & mut Vec<Doc_Harness_Chunk>) -> bool
+fn TryBuildDirectiveRun(RunLines: & [ & str], Marker: Doc_Harness_Marker, Mode: Typst_Raw_Parse_Mode, Chunks: & mut Vec<Doc_Harness_Chunk>) -> bool
 {
     let MarkerStr = Marker.AsStr();
-    let mut ParsedLines: Vec<(& str, & str)> = Vec::with_capacity(RunLines.len());
+    let mut ParsedLines: Vec < ( & str, & str) > = Vec::with_capacity(RunLines.len());
     for & Line in RunLines
     {
         let Ws = LeadingWhitespaceSlice(Line);
         let Some(AfterMarker) = Line[Ws.len()..].strip_prefix(MarkerStr)
         else
-        {
-            for & Orig in RunLines
-            { Chunks.push(Doc_Harness_Chunk::VerbatimLine(Orig.to_string())); }
-            return false;
-        };
+        { for & Orig in RunLines { Chunks.push(Doc_Harness_Chunk::VerbatimLine(Orig.to_string())); } return false; };
         ParsedLines.push((Ws, AfterMarker));
     }
 
-    let Some(FirstNonBlank) = ParsedLines.iter().position(| (_, After) | ! After.trim().is_empty())
+    let Some(FirstNonBlank) = ParsedLines.iter().position( | (_, After) | ! After.trim().is_empty())
     else
-    {
-        for & Orig in RunLines
-        { Chunks.push(Doc_Harness_Chunk::VerbatimLine(Orig.to_string())); }
-        return false;
-    };
-    let LastNonBlank = ParsedLines.iter().rposition(| (_, After) | ! After.trim().is_empty()).unwrap() + 1;
+    { for & Orig in RunLines { Chunks.push(Doc_Harness_Chunk::VerbatimLine(Orig.to_string())); } return false; };
+    let LastNonBlank = ParsedLines.iter().rposition( | (_, After) | ! After.trim().is_empty()).unwrap() + 1;
 
     let BaseIndent = ParsedLines[FirstNonBlank].0;
-    let IsUniformValid = ParsedLines.iter().all(| (Ws, After) |
-    {
-        if After.trim().is_empty()
+    let IsUniformValid = ParsedLines.iter().all
+    (
+        | (Ws, After) |
         {
-            (* Ws == BaseIndent || Ws.is_empty()) && (After.is_empty() || After.starts_with(' '))
+            if After.trim().is_empty()
+            { ( * Ws == BaseIndent || Ws.is_empty()) && (After.is_empty() || After.starts_with(' ')) }
+            else
+            { * Ws == BaseIndent && After.starts_with(' ') }
         }
-        else
-        {
-            * Ws == BaseIndent && After.starts_with(' ')
-        }
-    });
+    );
 
     if ! IsUniformValid
-    {
-        for & Orig in RunLines
-        { Chunks.push(Doc_Harness_Chunk::VerbatimLine(Orig.to_string())); }
-        return false;
-    }
+    { for & Orig in RunLines { Chunks.push(Doc_Harness_Chunk::VerbatimLine(Orig.to_string())); } return false; }
 
-    let mut StrippedLines: Vec<& str> = Vec::with_capacity(LastNonBlank - FirstNonBlank);
+    let mut StrippedLines: Vec< & str> = Vec::with_capacity(LastNonBlank - FirstNonBlank);
     for (_, After) in & ParsedLines[FirstNonBlank..LastNonBlank]
-    {
-        if After.trim().is_empty()
-        { StrippedLines.push(""); }
-        else
-        { StrippedLines.push(After.strip_prefix(' ').unwrap_or(After)); }
-    }
+    { if After.trim().is_empty() { StrippedLines.push(""); } else { StrippedLines.push(After.strip_prefix(' ').unwrap_or(After)); } }
     let StrippedSource = StrippedLines.join("\n");
 
     if HasParseErrors( & StrippedSource, Mode)
@@ -715,7 +580,7 @@ fn TryBuildDirectiveRun(RunLines: & [& str], Marker: Doc_Harness_Marker, Mode: T
                 Marker,
                 Base_Indent: BaseIndent.to_string(),
                 Stripped_Source: StrippedSource,
-                Original_Lines: RunLines[FirstNonBlank..LastNonBlank].iter().map(| S | (* S).to_string()).collect(),
+                Original_Lines: RunLines[FirstNonBlank..LastNonBlank].iter().map( | S | ( * S).to_string()).collect(),
             }
         )
     );
@@ -738,8 +603,8 @@ pub fn PartitionDocHarnessChunks(Body: & str, Mode: Typst_Raw_Parse_Mode) -> Opt
     if HasParseErrors( & BuildDocHarnessCompiledSource(Body), Mode) || HasParseErrors( & BuildDocHarnessDisplaySource(Body), Mode)
     { return None; }
 
-    let RawLines: Vec<& str> = Body.split('\n').collect();
-    let mut Chunks: Vec<Doc_Harness_Chunk> = Vec::new ();
+    let RawLines: Vec< & str> = Body.split('\n').collect();
+    let mut Chunks: Vec<Doc_Harness_Chunk> = Vec:: new ();
     let mut FormattableCount = 0usize;
     let mut Idx = 0usize;
 
@@ -765,9 +630,7 @@ pub fn PartitionDocHarnessChunks(Body: & str, Mode: Typst_Raw_Parse_Mode) -> Opt
         { FirstNonBlank += 1; }
 
         for Line in & RawLines[SpanStart..FirstNonBlank]
-        {
-            Chunks.push(Doc_Harness_Chunk::VerbatimLine((* Line).to_string()));
-        }
+        { Chunks.push(Doc_Harness_Chunk::VerbatimLine(( * Line).to_string())); }
 
         if FirstNonBlank == SpanEnd
         { continue ; }
@@ -786,24 +649,16 @@ pub fn PartitionDocHarnessChunks(Body: & str, Mode: Typst_Raw_Parse_Mode) -> Opt
         {
             let Prefix = RawLines[..FirstNonBlank].join("\n");
             HasParseErrors( & BuildDocHarnessCompiledSource( & Prefix), Mode)
-                || HasParseErrors( & BuildDocHarnessDisplaySource( & Prefix), Mode)
+            || HasParseErrors( & BuildDocHarnessDisplaySource( & Prefix), Mode)
         };
 
         if PrefixHasErrors
-        {
-            for Line in & RawLines[FirstNonBlank..LastNonBlank]
-            { Chunks.push(Doc_Harness_Chunk::VerbatimLine((* Line).to_string())); }
-        }
+        { for Line in & RawLines[FirstNonBlank..LastNonBlank] { Chunks.push(Doc_Harness_Chunk::VerbatimLine(( * Line).to_string())); } }
         else
-        {
-            Chunks.push(Doc_Harness_Chunk::FormatSegment(Segment));
-            FormattableCount += 1;
-        }
+        { Chunks.push(Doc_Harness_Chunk::FormatSegment(Segment)); FormattableCount += 1; }
 
         for Line in & RawLines[LastNonBlank..SpanEnd]
-        {
-            Chunks.push(Doc_Harness_Chunk::VerbatimLine((* Line).to_string()));
-        }
+        { Chunks.push(Doc_Harness_Chunk::VerbatimLine(( * Line).to_string())); }
     }
 
     if FormattableCount == 0
@@ -825,10 +680,7 @@ pub fn ExtractTypstFencedRawBlockEnvelopeWithContext(Node: & SyntaxNode, AllowUn
     { return None; }
 
     let (Lang, OpenTrimmedIdx) = match RawAst.lang()
-    {
-        Some(LangNode) => (LangNode.get().as_str(), 2usize),
-        None => ("", 1usize),
-    };
+    { Some(LangNode) => (LangNode.get ().as_str(), 2usize), None => ("", 1usize), };
     let LangOpt = if Lang.is_empty() { None } else { Some(Lang) };
     let ParseMode = ClassifyTypstRawLangWithContext(LangOpt, AllowUnlabeledMarkup)?;
 
@@ -843,7 +695,9 @@ pub fn ExtractTypstFencedRawBlockEnvelopeWithContext(Node: & SyntaxNode, AllowUn
 
     let Delim = Children[0].leaf_text().as_str();
     if Delim.len() < 3 || Children[Children.len() - 1].kind() != SyntaxKind::RawDelim || Children[Children.len() - 1].leaf_text().as_str() != Delim
-    { return None; }
+    {
+        return None;
+    }
 
     // Opening fence line must contain only whitespace after `RawLang` (or opening `RawDelim` when unlabeled) and must include a newline.
     let OpenTrimmed = & Children[OpenTrimmedIdx];
@@ -857,17 +711,17 @@ pub fn ExtractTypstFencedRawBlockEnvelopeWithContext(Node: & SyntaxNode, AllowUn
 
     let CloseText = CloseTrimmed.leaf_text().as_str();
     let ClosingIndent = CloseText
-        .char_indices()
-        .rfind(| & (_, C) | typst_syntax::is_newline(C))
-        .map_or("", | (Idx, C) | & CloseText[Idx + C.len_utf8()..]);
+   .char_indices()
+   .rfind( | & (_, C) | typst_syntax::is_newline(C))
+   .map_or("", | (Idx, C) | & CloseText[Idx + C.len_utf8()..]);
     if ! ClosingIndent.chars().all(char::is_whitespace)
     { return None; }
 
     // Ensure interior nodes contain only dedented Text / RawTrimmed lines.
-    if Children[OpenTrimmedIdx + 1..Children.len() - 2].iter().any(| C | ! matches!(C.kind(), SyntaxKind::Text | SyntaxKind::RawTrimmed))
+    if Children[OpenTrimmedIdx + 1..Children.len() - 2].iter().any( | C | ! matches ! (C.kind(), SyntaxKind::Text | SyntaxKind::RawTrimmed))
     { return None; }
 
-    let Lines: Vec<& str> = RawAst.lines().map(| T | T.get().as_str()).collect();
+    let Lines: Vec< & str> = RawAst.lines().map( | T | T.get ().as_str()).collect();
     if Lines.is_empty()
     { return None; }
 
@@ -875,24 +729,12 @@ pub fn ExtractTypstFencedRawBlockEnvelopeWithContext(Node: & SyntaxNode, AllowUn
     if DedentedBody.trim().is_empty()
     { return None; }
 
-    Some
-    (
-        Typst_Fenced_Raw_Block
-        {
-            Delim,
-            Lang,
-            Parse_Mode: ParseMode,
-            Closing_Indent: ClosingIndent.to_string(),
-            Dedented_Body: DedentedBody,
-        }
-    )
+    Some(Typst_Fenced_Raw_Block { Delim, Lang, Parse_Mode: ParseMode, Closing_Indent: ClosingIndent.to_string(), Dedented_Body: DedentedBody, })
 }
 
 /// Extracts fence metadata and dedented body from an explicitly language-tagged multiline Typst raw block.
 pub fn ExtractTypstFencedRawBlockEnvelope(Node: & SyntaxNode) -> Option<Typst_Fenced_Raw_Block<'_>>
-{
-    ExtractTypstFencedRawBlockEnvelopeWithContext(Node, false)
-}
+{ ExtractTypstFencedRawBlockEnvelopeWithContext(Node, false) }
 
 /// Extracts a formattable multiline Typst raw block (`example`, `typ`, `typst`, `examplec`, `typc`,
 /// or unlabeled when `AllowUnlabeledMarkup` is true).
@@ -911,6 +753,4 @@ pub fn ExtractFormattableTypstRawBlockWithContext(Node: & SyntaxNode, AllowUnlab
 
 /// Extracts a formattable explicitly language-tagged multiline Typst raw block.
 pub fn ExtractFormattableTypstRawBlock(Node: & SyntaxNode) -> Option<Typst_Fenced_Raw_Block<'_>>
-{
-    ExtractFormattableTypstRawBlockWithContext(Node, false)
-}
+{ ExtractFormattableTypstRawBlockWithContext(Node, false) }

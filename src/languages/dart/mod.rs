@@ -2130,10 +2130,7 @@ fn AreTokensEquivalent(Orig: & str, Form: & str) -> bool
 
     if (Orig.starts_with("//") && Form.starts_with("//"))
     || (Orig.starts_with("/*") && Form.starts_with("/*"))
-    {
-        if crate::types::NormalizeLineEndings(Orig.trim_end()) == crate::types::NormalizeLineEndings(Form.trim_end())
-        { return true; }
-    }
+    { if crate::types::NormalizeLineEndings(Orig.trim_end()) == crate::types::NormalizeLineEndings(Form.trim_end()) { return true; } }
 
     if
     (

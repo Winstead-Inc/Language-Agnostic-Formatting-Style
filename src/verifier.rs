@@ -71,10 +71,7 @@ impl Safety_Verifier
         if Orig == Form { return true; }
 
         if (Orig.starts_with("//") && Form.starts_with("//")) || (Orig.starts_with("/*") && Form.starts_with("/*")) || (Orig.starts_with('#') && Form.starts_with('#'))
-        {
-            if crate::types::NormalizeLineEndings(Orig.trim_end()) == crate::types::NormalizeLineEndings(Form.trim_end())
-            { return true; }
-        }
+        { if crate::types::NormalizeLineEndings(Orig.trim_end()) == crate::types::NormalizeLineEndings(Form.trim_end()) { return true; } }
 
         if Orig.starts_with('#') && Form.starts_with('#')
         { if Self::ArePreprocessorDirectivesEquivalent(Orig, Form) { return true; } }

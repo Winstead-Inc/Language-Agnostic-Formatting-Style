@@ -23,15 +23,10 @@ impl Typst_Formatter
         let CleanSource = Normalized.as_ref();
         let InputRoot = typst_syntax::parse(CleanSource);
         if InputRoot.diagnosis().errors
-        {
-            return Ok(Source.to_string());
-        }
+        { return Ok(Source.to_string()); }
 
         match Self::FormatStrict(CleanSource, Config)
-        {
-            Ok(Formatted) => Ok(Formatted),
-            Err(_) => Ok(Source.to_string()),
-        }
+        { Ok(Formatted) => Ok(Formatted), Err(_) => Ok(Source.to_string()), }
     }
 
     /// Strict formatting entry point used by verification harnesses and tests:
@@ -43,9 +38,7 @@ impl Typst_Formatter
         let InputRoot = typst_syntax::parse(CleanSource);
         let (Errors, _) = InputRoot.errors_and_warnings();
         if ! Errors.is_empty()
-        {
-            return Err(format!("E_INPUT: Input has {} typst-syntax parse error(s): {}", Errors.len(), Errors[0].message));
-        }
+        { return Err(format ! ("E_INPUT: Input has {} typst-syntax parse error(s): {}", Errors.len(), Errors[0].message)); }
 
         let Emitter = Typst_Cst_Emitter::New(Config);
         let Formatted = Emitter.EmitDocument( & InputRoot);
@@ -67,11 +60,5 @@ impl Typst_Formatter
     }
 
     pub fn IsFormatted(Source: & str, Config: & Config_Settings) -> bool
-    {
-        match Self::Format(Source, Config)
-        {
-            Ok(Formatted) => Formatted == Source,
-            Err(_) => false,
-        }
-    }
+    { match Self::Format(Source, Config) { Ok(Formatted) => Formatted == Source, Err(_) => false, } }
 }

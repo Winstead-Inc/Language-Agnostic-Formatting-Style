@@ -198,13 +198,9 @@ This is standard prose text (with normal parentheses) that should not be parsed 
 fn ResolveTypstCorpusFile(RelativeSegments: & [ & str]) -> Option<std::path::PathBuf>
 {
     let Base = std::env::var_os("TYPST_CORPUS_DIR")
-        .filter(| V | ! V.is_empty())
-        .map(std::path::PathBuf::from)
-        .or_else(||
-        {
-            let Sibling = std::path::PathBuf::from("../Typst");
-            if Sibling.is_dir() { Some(Sibling) } else { None }
-        })?;
+   .filter( | V | ! V.is_empty())
+   .map(std::path::PathBuf::from)
+   .or_else( || { let Sibling = std::path::PathBuf::from("../Typst"); if Sibling.is_dir() { Some(Sibling) } else { None } })?;
     let mut Full = Base;
     for Seg in RelativeSegments
     { Full.push(Seg); }
@@ -216,7 +212,7 @@ fn Test_Typst_Category_Pair_Stability()
 {
     let Some(Path) = ResolveTypstCorpusFile( & ["docs", "components", "category.typ"])
     else
-    { eprintln!("Skipping category.typ corpus test (set TYPST_CORPUS_DIR to run)."); return ; };
+    { eprintln ! ("Skipping category.typ corpus test (set TYPST_CORPUS_DIR to run)."); return ; };
     if let Ok(Content) = std::fs::read_to_string( & Path)
     {
         let mut Config = Config_Settings:: default();
@@ -360,7 +356,10 @@ This can be observed in parameter lists, function definitions, and @reference:sc
     assert!(Formatted.contains("@function:defining-functions[define a custom function]"));
     assert!(Formatted.contains("@reference:scripting[code blocks] yielding a 2D alignment."));
     assert!(Formatted.contains("#docs-figure(\"2-formatting-autocomplete.png\", alt: \"Autocomplete panel\", shadow: false)"));
-    assert!(Formatted.contains("#let Configure(body, font: \"New Computer Modern\", size: 10pt) = { set text(font: font, size: size); set par(justify: true); body }"));
+    assert!
+    (
+        Formatted.contains("#let Configure(body, font: \"New Computer Modern\", size: 10pt) = { set text(font: font, size: size); set par(justify: true); body }")
+    );
 }
 
 #[test]
@@ -368,7 +367,7 @@ fn Test_Typst_Tutorial_Template_File()
 {
     let Some(Path) = ResolveTypstCorpusFile( & ["docs", "content", "tutorial", "4-template.typ"])
     else
-    { eprintln!("Skipping 4-template.typ corpus test (set TYPST_CORPUS_DIR to run)."); return ; };
+    { eprintln ! ("Skipping 4-template.typ corpus test (set TYPST_CORPUS_DIR to run)."); return ; };
     if let Ok(Content) = std::fs::read_to_string( & Path)
     {
         let mut Config = Config_Settings:: default();
@@ -401,7 +400,7 @@ fn Test_Typst_Math_Inline_Vs_Block_And_Delimiters()
     Config.Canvas_Width = 160;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("Math 4-gate verification failed");
+   .expect("Math 4-gate verification failed");
     assert!(Formatted.contains("$x + y$"));
     assert!(Formatted.contains("$ x + y $"));
     assert!(Formatted.contains("$(sqrt(2) + 3) = (root(3, x))$"));
@@ -417,14 +416,14 @@ fn Test_Typst_Code_Monolith_Explicit_Semicolons()
     Config.Canvas_Width = 160;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("Monolith semicolon 4-gate check failed");
+   .expect("Monolith semicolon 4-gate check failed");
     assert_eq!(Formatted, "#{ let a = 1; let b = 2; a + b }");
 }
 
 #[test]
 fn Test_Typst_CLI_Zero_Log_Spam_Default_And_FailSafe()
 {
-    let TempDir = std::env::temp_dir().join(format!("lafs_cli_typst_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let TempDir = std::env::temp_dir().join(format ! ("lafs_cli_typst_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all( & TempDir).unwrap();
 
     let SamplePath = TempDir.join("sample.typ");
@@ -434,21 +433,21 @@ fn Test_Typst_CLI_Zero_Log_Spam_Default_And_FailSafe()
     std::fs::write( & BrokenPath, BrokenInput).unwrap();
 
     let BinPath = env!("CARGO_BIN_EXE_Language-Agnostic-Formatting-Style");
-    let Output = std::process::Command::new(BinPath)
-        .current_dir( & TempDir)
-        .args(["-f", "sample.typ", "broken.typ", "-y"])
-        .output()
-        .expect("Failed to execute LAFS CLI binary");
+    let Output = std::process::Command:: new (BinPath)
+   .current_dir( & TempDir)
+   .args(["-f", "sample.typ", "broken.typ", "-y"])
+   .output()
+   .expect("Failed to execute LAFS CLI binary");
     assert!(Output.status.success(), "CLI exited unsuccessfully: {}", String::from_utf8_lossy( & Output.stderr));
 
     // Default run must never create lafs*.log, lafs error*.log, or failed.txt
     let mut Names: Vec<String> = std::fs::read_dir( & TempDir)
-        .unwrap()
-        .flatten()
-        .filter_map(| E | E.file_name().into_string().ok())
-        .collect();
+   .unwrap()
+   .flatten()
+   .filter_map( | E | E.file_name().into_string().ok())
+   .collect();
     Names.sort();
-    assert_eq!(Names, vec!["broken.typ".to_string(), "sample.typ".to_string()], "Unexpected log/failed files created: {:?}", Names);
+    assert_eq!(Names, vec ! ["broken.typ".to_string(), "sample.typ".to_string()], "Unexpected log/failed files created: {:?}", Names);
 
     let FormattedSample = std::fs::read_to_string( & SamplePath).unwrap();
     assert_eq!(FormattedSample, "#let f(x) = { x + 1 }\n");
@@ -504,7 +503,7 @@ fn main() {
     Config.Canvas_Width = 80;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("Typst raw block example/typ/typst 4-gate check failed");
+   .expect("Typst raw block example/typ/typst 4-gate check failed");
 
     assert!(Formatted.contains("```example\n#let Add(a, b) = { a + b }\n```"), "Got:\n{}", Formatted);
     assert!(Formatted.contains("#let LongCompute(alpha, beta, gamma, delta) =\n{"), "Got:\n{}", Formatted);
@@ -545,7 +544,7 @@ let compute(alpha, beta, gamma, delta) = {
     Config.Canvas_Width = 70;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("Typst raw block examplec/typc 4-gate check failed");
+   .expect("Typst raw block examplec/typc 4-gate check failed");
 
     assert!(Formatted.contains("```examplec\nlet DoubleSum(x) = { let y = x + 1; y * 2 }\n```"), "Got:\n{}", Formatted);
     assert!(Formatted.contains("```typc\n// compute list\nlet compute(alpha, beta, gamma, delta) =\n{"), "Got:\n{}", Formatted);
@@ -579,7 +578,7 @@ fn Test_Typst_Raw_Block_Indented_Inside_List_And_Function()
     Config.Canvas_Width = 80;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("Indented Typst raw block 4-gate check failed");
+   .expect("Indented Typst raw block 4-gate check failed");
 
     assert!(Formatted.contains("  ```example\n  #let Small(a, b) = { a + b }\n  ```"), "Got:\n{}", Formatted);
     assert!(Formatted.contains("    ````example\n    #let Wrap(alpha, beta, gamma, delta) =\n    {\n"), "Got:\n{}", Formatted);
@@ -622,7 +621,7 @@ fn Test_Typst_Raw_Block_Syntax_Error_And_Doc_Harness_Preserved()
     Config.Canvas_Width = 160;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("Mixed broken/doc-harness/valid Typst raw block 4-gate check failed");
+   .expect("Mixed broken/doc-harness/valid Typst raw block 4-gate check failed");
 
     assert!(Formatted.contains("```example\n#let Broken( = {\n  unclosed(\n```"), "Syntax-error raw block must stay untouched");
     assert!(Formatted.contains("```typ\n#let Polyfill = if \"x\" in std { x } else { none }\n\n...\n```"), "Ellipsis doc snippet must stay untouched");
@@ -680,7 +679,7 @@ fn Test_Typst_Contextual_Call_And_For_Header_Compliance()
     Config.Canvas_Width = 100;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("Contextual call & for-loop header 4-gate check failed");
+   .expect("Contextual call & for-loop header 4-gate check failed");
 
     assert!(Formatted.contains("    context big-nav-button\n    ("), "Expected detached paren after context call:\n{}", Formatted);
     assert!(Formatted.contains("#for c in (\n"), "Parser forbids newline after `in` before `(`:\n{}", Formatted);
@@ -722,26 +721,14 @@ fn Test_Typst_Contextual_Sole_CodeBlock_Arg_And_ContentBlock_Trailing_Compliance
     Config.Canvas_Width = 100;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("Contextual sole CodeBlock arg & trailing ContentBlock 4-gate check failed");
+   .expect("Contextual sole CodeBlock arg & trailing ContentBlock 4-gate check failed");
 
     assert!
-    (
-        Formatted.contains("#context c.update\n(\n    {"),
-        "Expected expanded Args wrapper around sole CodeBlock inside context call:\n{}",
-        Formatted
-    );
+    (Formatted.contains("#context c.update\n(\n    {"), "Expected expanded Args wrapper around sole CodeBlock inside context call:\n{}", Formatted);
     assert!
-    (
-        Formatted.contains("    #context text(fill: fs.get())[\n"),
-        "Expected trailing ContentBlock to stay attached after context call:\n{}",
-        Formatted
-    );
+    (Formatted.contains("    #context text(fill: fs.get())[\n"), "Expected trailing ContentBlock to stay attached after context call:\n{}", Formatted);
     assert!
-    (
-        Formatted.contains("#context text\n(\n"),
-        "Expected multiline paren args inside context call to remain detached:\n{}",
-        Formatted
-    );
+    (Formatted.contains("#context text\n(\n"), "Expected multiline paren args inside context call to remain detached:\n{}", Formatted);
     assert!
     (
         Formatted.contains(")[\n    *Styled:* #lorem(1)\n]"),
@@ -808,14 +795,10 @@ This list is affected: #[
     Config.Canvas_Width = 100;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("ShowRule & Closure body 4-gate check failed");
+   .expect("ShowRule & Closure body 4-gate check failed");
 
     assert!
-    (
-        Formatted.contains("#show: docs-category.with\n(\n    title: \"Layout\","),
-        "Expected detached paren for #show: docs-category.with:\n{}",
-        Formatted
-    );
+    (Formatted.contains("#show: docs-category.with\n(\n    title: \"Layout\","), "Expected detached paren for #show: docs-category.with:\n{}", Formatted);
     assert!
     (
         Formatted.contains("#show: docs-chapter.with\n(\n    title: \"Typst Studio Guide\","),
@@ -856,17 +839,11 @@ This list is affected: #[
     // Gate 4 must actively reject K&R trailing opener hugs on ShowRule transforms and Closure bodies.
     let HuggedShow = "#show: docs-category.with(\n    title: \"Layout\",\n    category: \"layout\",\n)\n";
     assert!
-    (
-        lafs::languages::typst::verifier::VerifyLafsCompliance(HuggedShow).is_err(),
-        "Gate 4 must catch K&R opener hug on ShowRule transform call"
-    );
+    (lafs::languages::typst::verifier::VerifyLafsCompliance(HuggedShow).is_err(), "Gate 4 must catch K&R opener hug on ShowRule transform call");
 
     let HuggedClosure = "#{\n    show heading: it => block(\n        {\n            it.body\n        },\n    )\n}\n";
     assert!
-    (
-        lafs::languages::typst::verifier::VerifyLafsCompliance(HuggedClosure).is_err(),
-        "Gate 4 must catch K&R opener hug on arrow Closure body call"
-    );
+    (lafs::languages::typst::verifier::VerifyLafsCompliance(HuggedClosure).is_err(), "Gate 4 must catch K&R opener hug on arrow Closure body call");
 }
 
 #[test]
@@ -900,11 +877,14 @@ fn Test_Typst_Doc_Harness_Example_Formats_Visible_And_Preserves_Directives()
     Config.Canvas_Width = 120;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("Doc-harness >>>/<<< formatting 4-gate check failed");
+   .expect("Doc-harness >>>/<<< formatting 4-gate check failed");
 
     assert!
     (
-        Formatted.contains("```example\n>>> #set page(width: 300pt, margin: 30pt)\n>>> #set text(font: \"Libertinus Serif\", 11pt)\n#show title: set text(size: 17pt)\n#show title: set align(center)\n\n#title\n[\n    A Fluid Dynamic Model\n    for Glacier Flow\n]\n```"),
+        Formatted.contains
+        (
+            "```example\n>>> #set page(width: 300pt, margin: 30pt)\n>>> #set text(font: \"Libertinus Serif\", 11pt)\n#show title: set text(size: 17pt)\n#show title: set align(center)\n\n#title\n[\n    A Fluid Dynamic Model\n    for Glacier Flow\n]\n```"
+        ),
         "Expected leading >>> directives untouched and visible #title[...] formatted in LAFS:\n{}",
         Formatted
     );
@@ -944,20 +924,19 @@ fn Test_Typst_Doc_Harness_Nested_ContentBlock_Indentation()
     Config.Canvas_Width = 120;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("Nested doc-harness >>> raw block 4-gate check failed");
+   .expect("Nested doc-harness >>> raw block 4-gate check failed");
 
     assert!
     (
-        Formatted.contains("        ```example\n        >>> #set page(margin: (left: 3em))\n        #let par = [My special paragraph.]\n        #let special(text) =\n        {\n            // Apply italic emphasis and line numbering\n            set std.text(style: \"italic\")\n            set std.par.line(numbering: \"1\")\n            text\n        }\n\n        #special(par)\n        ```"),
+        Formatted.contains
+        (
+            "        ```example\n        >>> #set page(margin: (left: 3em))\n        #let par = [My special paragraph.]\n        #let special(text) =\n        {\n            // Apply italic emphasis and line numbering\n            set std.text(style: \"italic\")\n            set std.par.line(numbering: \"1\")\n            text\n        }\n\n        #special(par)\n        ```"
+        ),
         "Expected 8-space indented >>> directive and visible code aligned without double-indentation:\n{}",
         Formatted
     );
     assert!
-    (
-        ! Formatted.contains("                >>>"),
-        "Directive line must never be double-indented to 16 spaces:\n{}",
-        Formatted
-    );
+    ( ! Formatted.contains("                >>>"), "Directive line must never be double-indented to 16 spaces:\n{}", Formatted);
 }
 
 #[test]
@@ -1068,7 +1047,7 @@ fn Test_Typst_Unlabeled_Example_Raw_And_Contiguous_Directive_Runs()
     Config.Canvas_Width = 100;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("Unlabeled #example(single: true, ```...```) with >>>/<<< runs failed 4-gate check");
+   .expect("Unlabeled #example(single: true, ```...```) with >>>/<<< runs failed 4-gate check");
 
     assert!
     (
@@ -1077,29 +1056,13 @@ fn Test_Typst_Unlabeled_Example_Raw_And_Contiguous_Directive_Runs()
         Formatted
     );
     assert!
-    (
-        Formatted.contains("    >>>     set page\n    >>>     (\n"),
-        "Expected K&R set page( inside >>> run to detach paren in LAFS geometry:\n{}",
-        Formatted
-    );
+    (Formatted.contains("    >>>     set page\n    >>>     (\n"), "Expected K&R set page( inside >>> run to detach paren in LAFS geometry:\n{}", Formatted);
     assert!
-    (
-        Formatted.contains("\n    >>>\n"),
-        "Expected bare >>> blank directive lines without trailing space:\n{}",
-        Formatted
-    );
+    (Formatted.contains("\n    >>>\n"), "Expected bare >>> blank directive lines without trailing space:\n{}", Formatted);
     assert!
-    (
-        Formatted.contains("    >>>     place\n    >>>     (\n"),
-        "Expected place( inside >>> run to detach paren in LAFS geometry:\n{}",
-        Formatted
-    );
+    (Formatted.contains("    >>>     place\n    >>>     (\n"), "Expected place( inside >>> run to detach paren in LAFS geometry:\n{}", Formatted);
     assert!
-    (
-        Formatted.contains("    >>>             grid\n    >>>             (\n"),
-        "Expected grid( inside >>> run to detach paren:\n{}",
-        Formatted
-    );
+    (Formatted.contains("    >>>             grid\n    >>>             (\n"), "Expected grid( inside >>> run to detach paren:\n{}", Formatted);
     assert!
     (
         Formatted.contains("    <<< #import \"conf.typ\": conf\n    #show: conf.with\n    (\n"),
@@ -1107,11 +1070,7 @@ fn Test_Typst_Unlabeled_Example_Raw_And_Contiguous_Directive_Runs()
         Formatted
     );
     assert!
-    (
-        Formatted.contains("    >>> #lorem(500)\n    ```,\n)"),
-        "Expected trailing >>> #lorem(500) and unlabeled closing fence:\n{}",
-        Formatted
-    );
+    (Formatted.contains("    >>> #lorem(500)\n    ```,\n)"), "Expected trailing >>> #lorem(500) and unlabeled closing fence:\n{}", Formatted);
     assert!
     (
         ! Formatted.contains(">>>   set page(") && ! Formatted.contains(">>>     grid("),
@@ -1185,7 +1144,7 @@ fn Test_Typst_Preview_Source_Unlabeled_Raw_And_Run_Failsafe()
     Config.Canvas_Width = 120;
 
     let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
-        .expect("Preview/source unlabeled raw & run fail-safe 4-gate check failed");
+   .expect("Preview/source unlabeled raw & run fail-safe 4-gate check failed");
 
     assert!
     (
@@ -1206,11 +1165,7 @@ fn Test_Typst_Preview_Source_Unlabeled_Raw_And_Run_Failsafe()
         Formatted
     );
     assert!
-    (
-        Formatted.contains("```\n#let top-level-untagged = {\n  1 + 2\n}\n```"),
-        "Top-level unlabeled raw block must stay untouched:\n{}",
-        Formatted
-    );
+    (Formatted.contains("```\n#let top-level-untagged = {\n  1 + 2\n}\n```"), "Top-level unlabeled raw block must stay untouched:\n{}", Formatted);
     assert!
     (
         Formatted.contains("```\n#let non-doc-call = {\n  3 + 4\n}\n```,"),
