@@ -260,7 +260,10 @@ impl <'a> Shell_Lexer<'a>
             {
                 let IsTestBracket = self.PeekAhead(1) == Some(' ') || self.PeekAhead(1) == Some('\t') || self.PeekAhead(1) == Some('\n') || self.PeekAhead(1) == Some('\r') ||
                 (
-                    self.PeekAhead(1) == Some('[') && (self.PeekAhead(2) == Some(' ') || self.PeekAhead(2) == Some('\t') || self.PeekAhead(2) == Some('\n') || self.PeekAhead(2) == Some('\r'))
+                    self.PeekAhead(1) == Some('[') &&
+                    (
+                        self.PeekAhead(2) == Some(' ') || self.PeekAhead(2) == Some('\t') || self.PeekAhead(2) == Some('\n') || self.PeekAhead(2) == Some('\r')
+                    )
                 );
                 if IsTestBracket
                 {
@@ -417,10 +420,7 @@ impl <'a> Shell_Lexer<'a>
         }
 
         if ! CurrentLine.is_empty()
-        {
-            if CurrentLine.ends_with('\r') { CurrentLine.pop(); }
-            Result.push_str( & CurrentLine);
-        }
+        { if CurrentLine.ends_with('\r') { CurrentLine.pop(); } Result.push_str( & CurrentLine); }
 
         Result
     }
@@ -501,7 +501,10 @@ impl <'a> Shell_Lexer<'a>
             {
                 let IsTestBracket = self.PeekAhead(1) == Some(' ') || self.PeekAhead(1) == Some('\t') || self.PeekAhead(1) == Some('\n') || self.PeekAhead(1) == Some('\r') ||
                 (
-                    self.PeekAhead(1) == Some('[') && (self.PeekAhead(2) == Some(' ') || self.PeekAhead(2) == Some('\t') || self.PeekAhead(2) == Some('\n') || self.PeekAhead(2) == Some('\r'))
+                    self.PeekAhead(1) == Some('[') &&
+                    (
+                        self.PeekAhead(2) == Some(' ') || self.PeekAhead(2) == Some('\t') || self.PeekAhead(2) == Some('\n') || self.PeekAhead(2) == Some('\r')
+                    )
                 );
                 if IsTestBracket && Result.is_empty() { break ; }
             }
@@ -1037,7 +1040,9 @@ pub fn VerifyShellTokenEquivalence(OriginalSource: & str, FormattedSource: & str
     for (Index, (Orig, Form)) in OrigSignificant.iter().zip(FormSignificant.iter()).enumerate()
     {
         if crate::types::NormalizeLineEndings(Orig.trim_end()) != crate::types::NormalizeLineEndings(Form.trim_end())
-        { return Err(format ! ("E_VERIFY(V1): Safety Gate Failed: Token #{} mismatch! (Expected '{}', Got '{}')", Index, Orig, Form)); }
+        {
+            return Err(format ! ("E_VERIFY(V1): Safety Gate Failed: Token #{} mismatch! (Expected '{}', Got '{}')", Index, Orig, Form));
+        }
     }
 
     Ok(())

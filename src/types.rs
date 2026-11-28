@@ -10,11 +10,7 @@ pub enum Source_Language
 }
 
 pub fn NormalizeLineEndings(Source: & str) -> Cow<'_, str>
-{
-    if ! Source.contains('\r')
-    { return Cow::Borrowed(Source); }
-    Cow::Owned(Source.replace("\r\n", "\n").replace('\r', "\n"))
-}
+{ if ! Source.contains('\r') { return Cow::Borrowed(Source); } Cow::Owned(Source.replace("\r\n", "\n").replace('\r', "\n")) }
 
 impl Source_Language
 {
@@ -75,10 +71,7 @@ impl Source_Language
     }
 
     pub fn FromPath(FilePath: & Path) -> Self
-    {
-        let Lossy = FilePath.to_string_lossy();
-        Self::FromExtension( & Lossy)
-    }
+    { let Lossy = FilePath.to_string_lossy(); Self::FromExtension( & Lossy) }
 
     pub fn FromExtensionOrAlias(Spec: & str) -> Option<Self>
     {
@@ -165,14 +158,10 @@ impl Source_Language
             {
                 let Cmd = AfterShebang.trim();
                 let Tokens: Vec< & str> = Cmd.split_whitespace().collect();
-                let Interpreter = if Tokens.first().is_some_and(| T | T.ends_with("/env") || * T == "env")
-                {
-                    Tokens.iter().skip(1).find(| T | ! T.starts_with('-') && ! T.contains('=')).copied().unwrap_or("")
-                }
+                let Interpreter = if Tokens.first().is_some_and( | T | T.ends_with("/env") || * T == "env")
+                { Tokens.iter().skip(1).find( | T | ! T.starts_with('-') && ! T.contains('=')).copied().unwrap_or("") }
                 else
-                {
-                    Tokens.first().copied().unwrap_or("")
-                };
+                { Tokens.first().copied().unwrap_or("") };
                 let BaseName = Interpreter.rsplit('/').next().unwrap_or(Interpreter);
                 if matches!(BaseName, "sh" | "bash" | "zsh" | "ksh" | "dash" | "ash")
                 { return Source_Language::Shell; }
@@ -358,49 +347,24 @@ pub struct Format_Options
 impl Default for Format_Options
 {
     fn default() -> Self
-    {
-        Format_Options
-        {
-            Config: Config_Settings::default(),
-            Language: None,
-            Language_Name: None,
-            File_Path: None,
-            Strict: false,
-        }
-    }
+    { Format_Options { Config: Config_Settings::default (), Language: None, Language_Name: None, File_Path: None, Strict: false, } }
 }
 
 impl Format_Options
 {
     pub fn WithLanguage(mut self, Language: Source_Language) -> Self
-    {
-        self.Language = Some(Language);
-        self
-    }
+    { self.Language = Some(Language); self }
 
     pub fn WithLanguageName(mut self, Name: impl Into<String>) -> Self
-    {
-        self.Language_Name = Some(Name.into());
-        self
-    }
+    { self.Language_Name = Some(Name.into()); self }
 
     pub fn WithFilePath(mut self, FilePath: impl Into<PathBuf>) -> Self
-    {
-        self.File_Path = Some(FilePath.into());
-        self
-    }
+    { self.File_Path = Some(FilePath.into()); self }
 
     pub fn WithStrict(mut self, Strict: bool) -> Self
-    {
-        self.Strict = Strict;
-        self
-    }
+    { self.Strict = Strict; self }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Format_Result
-{
-    pub Formatted: String,
-    pub Changed: bool,
-    pub Language: Source_Language,
-}
+{ pub Formatted: String, pub Changed: bool , pub Language: Source_Language, }

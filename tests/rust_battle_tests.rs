@@ -7,16 +7,12 @@ use lafs:: { Config_Settings, Source_Formatter, Source_Language };
 fn Test_Rust_Cargo_Source_Tree_Battle()
 {
     let CargoSrc: Option<std::path::PathBuf> = std::env::var_os("CARGO_SRC_DIR")
-        .or_else(|| std::env::var_os("RUST_CORPUS_DIR"))
-        .filter(| V | ! V.is_empty())
-        .map(std::path::PathBuf::from)
-        .or_else(||
-        {
-            let Sibling = std::path::PathBuf::from("../cargo/src");
-            if Sibling.is_dir() { Some(Sibling) } else { None }
-        });
-    let Some(CargoSrc) = CargoSrc.filter(| P | P.is_dir()) else
-    { eprintln!("Skipping Cargo source tree test (set CARGO_SRC_DIR to run)."); return ; };
+   .or_else( || std::env::var_os("RUST_CORPUS_DIR"))
+   .filter( | V | ! V.is_empty())
+   .map(std::path::PathBuf::from)
+   .or_else( || { let Sibling = std::path::PathBuf::from("../cargo/src"); if Sibling.is_dir() { Some(Sibling) } else { None } });
+    let Some(CargoSrc) = CargoSrc.filter( | P | P.is_dir()) else
+    { eprintln ! ("Skipping Cargo source tree test (set CARGO_SRC_DIR to run)."); return ; };
 
     let mut Config = Config_Settings:: default();
     Config.Language = Source_Language::Rust;

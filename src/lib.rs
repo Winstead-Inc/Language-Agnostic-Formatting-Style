@@ -43,14 +43,10 @@ pub use types:: { Config_Settings, Container_Kind, Format_Options, Format_Result
 pub use verifier::Safety_Verifier;
 
 pub fn SupportedLanguages() -> & 'static[Source_Language]
-{
-    Source_Language::ALL_SUPPORTED
-}
+{ Source_Language::ALL_SUPPORTED }
 
 pub fn FormatSource(Source: & str, Config: & Config_Settings) -> Result<Format_Result, String>
-{
-    Source_Formatter::FormatWithResult(Source, Config)
-}
+{ Source_Formatter::FormatWithResult(Source, Config) }
 
 pub fn FormatForLanguage(Source: & str, Language: Source_Language, Config: & Config_Settings) -> Result<Format_Result, String>
 {
@@ -62,7 +58,7 @@ pub fn FormatForLanguage(Source: & str, Language: Source_Language, Config: & Con
 pub fn FormatByName(Source: & str, LanguageNameOrAlias: & str, Config: & Config_Settings) -> Result<Format_Result, String>
 {
     let Lang = Source_Language::FromName(LanguageNameOrAlias)
-        .ok_or_else(|| format!("Unsupported LAFS language name or alias: '{}'", LanguageNameOrAlias))?;
+   .ok_or_else( || format ! ("Unsupported LAFS language name or alias: '{}'", LanguageNameOrAlias))?;
     FormatForLanguage(Source, Lang, Config)
 }
 
@@ -89,7 +85,7 @@ pub fn FormatWithOptions(Source: & str, Options: & Format_Options) -> Result<For
     else if let Some(ref Name) = Options.Language_Name
     {
         let Parsed = Source_Language::FromName(Name)
-            .ok_or_else(|| format!("Unsupported LAFS language name or alias: '{}'", Name))?;
+       .ok_or_else( || format ! ("Unsupported LAFS language name or alias: '{}'", Name))?;
         if Parsed == Source_Language::Generic
         {
             if let Some(ref PathRef) = Options.File_Path
@@ -101,13 +97,9 @@ pub fn FormatWithOptions(Source: & str, Options: & Format_Options) -> Result<For
         { Parsed }
     }
     else if let Some(ref PathRef) = Options.File_Path
-    {
-        Source_Language::DetectForPath(PathRef, Source)
-    }
+    { Source_Language::DetectForPath(PathRef, Source) }
     else
-    {
-        Source_Formatter::ResolveLanguage(Source, Options.Config.Language)
-    };
+    { Source_Formatter::ResolveLanguage(Source, Options.Config.Language) };
 
     let mut EffectiveConfig = Options.Config.clone();
     EffectiveConfig.Language = ResolvedLanguage;
@@ -125,6 +117,4 @@ pub fn FormatWithOptions(Source: & str, Options: & Format_Options) -> Result<For
 }
 
 pub fn IsSourceFormatted(Source: & str, Config: & Config_Settings) -> bool
-{
-    Source_Formatter::IsFormatted(Source, Config)
-}
+{ Source_Formatter::IsFormatted(Source, Config) }

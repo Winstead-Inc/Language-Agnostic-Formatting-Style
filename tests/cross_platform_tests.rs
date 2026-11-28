@@ -12,25 +12,25 @@ use lafs::
     SupportedLanguages,
 };
 
-fn AssertCrlfAndLfIdenticalAndIdempotent(Lang: Source_Language, LfInput: & str, ExtraConfig: impl Fn(& mut Config_Settings))
+fn AssertCrlfAndLfIdenticalAndIdempotent(Lang: Source_Language, LfInput: & str, ExtraConfig: impl Fn( & mut Config_Settings))
 {
     let CrlfInput = LfInput.replace("\r\n", "\n").replace('\n', "\r\n");
 
-    let mut Config = Config_Settings::default();
+    let mut Config = Config_Settings:: default();
     Config.Language = Lang;
     ExtraConfig( & mut Config);
 
     let FromLf = Source_Formatter::Format(LfInput, & Config)
-        .unwrap_or_else(| E | panic!("LF format failed for {:?}: {}", Lang, E));
+   .unwrap_or_else( | E | panic ! ("LF format failed for {:?}: {}", Lang, E));
     let FromCrlf = Source_Formatter::Format( & CrlfInput, & Config)
-        .unwrap_or_else(| E | panic!("CRLF format failed for {:?}: {}", Lang, E));
+   .unwrap_or_else( | E | panic ! ("CRLF format failed for {:?}: {}", Lang, E));
 
     assert!( ! FromLf.contains('\r'), "{:?} LF formatted output contained stray CR: {:?}", Lang, FromLf);
     assert!( ! FromCrlf.contains('\r'), "{:?} CRLF formatted output contained stray CR: {:?}", Lang, FromCrlf);
     assert_eq!(FromCrlf, FromLf, "{:?} CRLF vs LF output diverged!", Lang);
 
     let Pass2 = Source_Formatter::Format( & FromCrlf, & Config)
-        .unwrap_or_else(| E | panic!("Pass 2 failed for {:?}: {}", Lang, E));
+   .unwrap_or_else( | E | panic ! ("Pass 2 failed for {:?}: {}", Lang, E));
     assert_eq!(Pass2, FromCrlf, "{:?} formatting is not idempotent!", Lang);
 }
 
@@ -46,20 +46,10 @@ fn Test_All_Languages_CRLF_Vs_LF_Byte_Identical_And_Idempotent()
     );
 
     // 2. C & C++ (including multiline #define preprocessor macros)
-    AssertCrlfAndLfIdenticalAndIdempotent
-    (
-        Source_Language::Cpp,
-        "// C++ header\n#define WRAP(x) do { \\\n    Run(x); \\\n} while (0)\nint Main() {\n    return 0;\n}\n",
-        | _ | {},
-    );
+    AssertCrlfAndLfIdenticalAndIdempotent(Source_Language::Cpp, "// C++ header\n#define WRAP(x) do { \\\n    Run(x); \\\n} while (0)\nint Main() {\n    return 0;\n}\n", | _ | {},);
 
     // 3. C# (including verbatim strings)
-    AssertCrlfAndLfIdenticalAndIdempotent
-    (
-        Source_Language::CSharp,
-        "// C# sample\nclass App {\n    void Run() {\n        var Path = @\"C:\\Work\\File\";\n    }\n}\n",
-        | _ | {},
-    );
+    AssertCrlfAndLfIdenticalAndIdempotent(Source_Language::CSharp, "// C# sample\nclass App {\n    void Run() {\n        var Path = @\"C:\\Work\\File\";\n    }\n}\n", | _ | {},);
 
     // 4. JavaScript / TypeScript / JSX / TSX
     AssertCrlfAndLfIdenticalAndIdempotent
@@ -70,12 +60,7 @@ fn Test_All_Languages_CRLF_Vs_LF_Byte_Identical_And_Idempotent()
     );
 
     // 5. Kotlin (Allman & Official)
-    AssertCrlfAndLfIdenticalAndIdempotent
-    (
-        Source_Language::Kotlin,
-        "// Kotlin\nfun Greet(Name: String): String {\n    return \"Hi $Name\"\n}\n",
-        | C | C.Kotlin_Style = Kotlin_Style::Allman,
-    );
+    AssertCrlfAndLfIdenticalAndIdempotent(Source_Language::Kotlin, "// Kotlin\nfun Greet(Name: String): String {\n    return \"Hi $Name\"\n}\n", | C | C.Kotlin_Style = Kotlin_Style::Allman,);
     AssertCrlfAndLfIdenticalAndIdempotent
     (
         Source_Language::KotlinOfficial,
@@ -84,20 +69,10 @@ fn Test_All_Languages_CRLF_Vs_LF_Byte_Identical_And_Idempotent()
     );
 
     // 6. Dart
-    AssertCrlfAndLfIdenticalAndIdempotent
-    (
-        Source_Language::Dart,
-        "// Dart\nvoid main() {\n  final items = [1, 2, 3];\n  print(items);\n}\n",
-        | _ | {},
-    );
+    AssertCrlfAndLfIdenticalAndIdempotent(Source_Language::Dart, "// Dart\nvoid main() {\n  final items = [1, 2, 3];\n  print(items);\n}\n", | _ | {},);
 
     // 7. Go
-    AssertCrlfAndLfIdenticalAndIdempotent
-    (
-        Source_Language::Go,
-        "// Go\npackage main\nfunc main() {\n\tif true {\n\t\tprintln(\"ok\")\n\t}\n}\n",
-        | _ | {},
-    );
+    AssertCrlfAndLfIdenticalAndIdempotent(Source_Language::Go, "// Go\npackage main\nfunc main() {\n\tif true {\n\t\tprintln(\"ok\")\n\t}\n}\n", | _ | {},);
 
     // 8. PHP & HTML
     AssertCrlfAndLfIdenticalAndIdempotent
@@ -108,12 +83,7 @@ fn Test_All_Languages_CRLF_Vs_LF_Byte_Identical_And_Idempotent()
     );
 
     // 9. CSS
-    AssertCrlfAndLfIdenticalAndIdempotent
-    (
-        Source_Language::Css,
-        "/* CSS comment\n * line 2 */\n.card {\n  color: #7100ff;\n  padding: 8px;\n}\n",
-        | _ | {},
-    );
+    AssertCrlfAndLfIdenticalAndIdempotent(Source_Language::Css, "/* CSS comment\n * line 2 */\n.card {\n  color: #7100ff;\n  padding: 8px;\n}\n", | _ | {},);
 
     // 10. Shell (including shebang, heredoc, and line continuation)
     AssertCrlfAndLfIdenticalAndIdempotent
@@ -124,28 +94,13 @@ fn Test_All_Languages_CRLF_Vs_LF_Byte_Identical_And_Idempotent()
     );
 
     // 11. Batch
-    AssertCrlfAndLfIdenticalAndIdempotent
-    (
-        Source_Language::Batch,
-        "@echo off\nrem comment\nif \"%1\"==\"\" (\n    echo empty\n) else (\n    echo ok\n)\n",
-        | _ | {},
-    );
+    AssertCrlfAndLfIdenticalAndIdempotent(Source_Language::Batch, "@echo off\nrem comment\nif \"%1\"==\"\" (\n    echo empty\n) else (\n    echo ok\n)\n", | _ | {},);
 
     // 12. TOML & CargoLock
-    AssertCrlfAndLfIdenticalAndIdempotent
-    (
-        Source_Language::Toml,
-        "# Cargo manifest\n[package]\nname = \"demo\"\nfeatures = [\"a\", \"b\"]\n",
-        | _ | {},
-    );
+    AssertCrlfAndLfIdenticalAndIdempotent(Source_Language::Toml, "# Cargo manifest\n[package]\nname = \"demo\"\nfeatures = [\"a\", \"b\"]\n", | _ | {},);
 
     // 13. JSON (Generic)
-    AssertCrlfAndLfIdenticalAndIdempotent
-    (
-        Source_Language::Generic,
-        "{\n  \"name\": \"lafs\",\n  \"targets\": [\"windows\", \"macos\", \"linux\"]\n}\n",
-        | _ | {},
-    );
+    AssertCrlfAndLfIdenticalAndIdempotent(Source_Language::Generic, "{\n  \"name\": \"lafs\",\n  \"targets\": [\"windows\", \"macos\", \"linux\"]\n}\n", | _ | {},);
 
     // 14. Markdown (prose + fenced snippet + unwrap)
     AssertCrlfAndLfIdenticalAndIdempotent
@@ -156,19 +111,14 @@ fn Test_All_Languages_CRLF_Vs_LF_Byte_Identical_And_Idempotent()
     );
 
     // 15. Typst (markup, code, math, fenced raw)
-    AssertCrlfAndLfIdenticalAndIdempotent
-    (
-        Source_Language::Typst,
-        "= Heading\n\n#let Add(a, b) = {\n  a + b\n}\n\nInline $x + y$.\n\n```example\n#let F(x) = {\n  x + 1\n}\n```\n",
-        | _ | {},
-    );
+    AssertCrlfAndLfIdenticalAndIdempotent(Source_Language::Typst, "= Heading\n\n#let Add(a, b) = {\n  a + b\n}\n\nInline $x + y$.\n\n```example\n#let F(x) = {\n  x + 1\n}\n```\n", | _ | {},);
 }
 
 #[test]
 fn Test_Unix_Shebang_Autodetect_Never_Emits_CRLF()
 {
     let CrlfScript = "#!/usr/bin/env bash\r\n# Script header\r\nrun_job() {\r\n    echo \"ok\"\r\n}\r\n";
-    let Res = FormatSource(CrlfScript, & Config_Settings::default()).expect("Shebang formatting failed");
+    let Res = FormatSource(CrlfScript, & Config_Settings::default ()).expect("Shebang formatting failed");
     assert_eq!(Res.Language, Source_Language::Shell);
     assert!(Res.Changed);
     assert!( ! Res.Formatted.contains('\r'), "Shebang script must NEVER contain CR bytes");
@@ -183,7 +133,7 @@ fn Test_Universal_Library_Embedding_API()
     assert!(Langs.contains( & Source_Language::Typst));
     assert!(Langs.contains( & Source_Language::Shell));
 
-    let DefaultCfg = Config_Settings::default();
+    let DefaultCfg = Config_Settings:: default();
 
     // 1. FormatByName across aliases
     let TypRes = FormatByName("#let F(x) = {\n  x + 1\n}\n", "typst", & DefaultCfg).expect("typst alias failed");
@@ -211,14 +161,14 @@ fn Test_Universal_Library_Embedding_API()
     assert_eq!(CppHeader.Language, Source_Language::Cpp);
 
     // 4. FormatWithOptions builder + strict Typst failure propagation
-    let StrictOpts = Format_Options::default()
-        .WithFilePath("/Users/alice/broken.typ")
-        .WithStrict(true);
+    let StrictOpts = Format_Options:: default()
+   .WithFilePath("/Users/alice/broken.typ")
+   .WithStrict(true);
     assert!(FormatWithOptions("#let broken( = {\n", & StrictOpts).is_err());
 
-    let NonStrictOpts = Format_Options::default()
-        .WithFilePath("/Users/alice/broken.typ")
-        .WithStrict(false);
+    let NonStrictOpts = Format_Options:: default()
+   .WithFilePath("/Users/alice/broken.typ")
+   .WithStrict(false);
     let SafeRes = FormatWithOptions("#let broken( = {\n", & NonStrictOpts).expect("Fail-safe mode must return untouched");
     assert_eq!(SafeRes.Formatted, "#let broken( = {\n");
     assert!( ! SafeRes.Changed);
@@ -232,14 +182,14 @@ fn Test_Universal_Library_Embedding_API()
 fn Test_CLI_Stdin_CRLF_Normalization_And_NO_COLOR()
 {
     let BinPath = env!("CARGO_BIN_EXE_Language-Agnostic-Formatting-Style");
-    let mut Child = Command::new (BinPath)
-        .args(["--stdin-filepath", "/home/dev/script.sh", "-"])
-        .env("NO_COLOR", "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("Failed to spawn LAFS binary");
+    let mut Child = Command:: new (BinPath)
+   .args(["--stdin-filepath", "/home/dev/script.sh", "-"])
+   .env("NO_COLOR", "1")
+   .stdin(Stdio::piped())
+   .stdout(Stdio::piped())
+   .stderr(Stdio::piped())
+   .spawn()
+   .expect("Failed to spawn LAFS binary");
 
     {
         let mut Stdin = Child.stdin.take().unwrap();
@@ -261,18 +211,18 @@ fn Test_CLI_InPlace_Preserves_Unix_Executable_Permissions()
 {
     use std::os::unix::fs::PermissionsExt;
 
-    let TempDir = std::env::temp_dir().join(format!("lafs_unix_exec_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let TempDir = std::env::temp_dir().join(format ! ("lafs_unix_exec_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir_all( & TempDir).unwrap();
     let ScriptPath = TempDir.join("deploy.sh");
     std::fs::write( & ScriptPath, "#!/bin/sh\r\nrun_deploy() {\r\n    echo \"ok\"\r\n}\r\n").unwrap();
     std::fs::set_permissions( & ScriptPath, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let BinPath = env!("CARGO_BIN_EXE_Language-Agnostic-Formatting-Style");
-    let Output = Command::new (BinPath)
-        .current_dir( & TempDir)
-        .args(["-f", "deploy.sh", "-y"])
-        .output()
-        .expect("Failed to execute LAFS CLI");
+    let Output = Command:: new (BinPath)
+   .current_dir( & TempDir)
+   .args(["-f", "deploy.sh", "-y"])
+   .output()
+   .expect("Failed to execute LAFS CLI");
     assert!(Output.status.success(), "CLI failed: {}", String::from_utf8_lossy( & Output.stderr));
 
     let Mode = std::fs::metadata( & ScriptPath).unwrap().permissions().mode() & 0o777;

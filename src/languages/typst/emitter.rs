@@ -63,38 +63,20 @@ impl Emit_Context
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Delim_Shape
-{
-    Brace,
-    Paren,
-    Bracket,
-}
+{ Brace, Paren, Bracket, }
 
 impl Delim_Shape
 {
-    fn Open(self) -> &'static str
-    {
-        match self
-        {
-            Delim_Shape::Brace => "{",
-            Delim_Shape::Paren => "(",
-            Delim_Shape::Bracket => "[",
-        }
-    }
+    fn Open(self) -> & 'static str
+    { match self { Delim_Shape::Brace => "{", Delim_Shape::Paren => "(", Delim_Shape::Bracket => "[", } }
 
-    fn Close(self) -> &'static str
-    {
-        match self
-        {
-            Delim_Shape::Brace => "}",
-            Delim_Shape::Paren => ")",
-            Delim_Shape::Bracket => "]",
-        }
-    }
+    fn Close(self) -> & 'static str
+    { match self { Delim_Shape::Brace => "}", Delim_Shape::Paren => ")", Delim_Shape::Bracket => "]", } }
 }
 
 pub struct Typst_Cst_Emitter<'a>
 {
-    Config: &'a Config_Settings,
+    Config: & 'a Config_Settings,
     Output: String,
     Current_Col: usize,
     Line_Has_Content: bool,
@@ -105,12 +87,12 @@ pub struct Typst_Cst_Emitter<'a>
 
 impl <'a> Typst_Cst_Emitter<'a>
 {
-    pub fn New(Config: &'a Config_Settings) -> Self
+    pub fn New(Config: & 'a Config_Settings) -> Self
     {
         Typst_Cst_Emitter
         {
             Config,
-            Output: String::new (),
+            Output: String:: new (),
             Current_Col: 0,
             Line_Has_Content: false,
             Monolith_Aborted: false,
@@ -120,17 +102,13 @@ impl <'a> Typst_Cst_Emitter<'a>
     }
 
     pub fn EmitDocument(mut self, Root: & SyntaxNode) -> String
-    {
-        let Ctx = Emit_Context::Root();
-        self.EmitNode(Root, Ctx);
-        self.Output
-    }
+    { let Ctx = Emit_Context::Root(); self.EmitNode(Root, Ctx); self.Output }
 
     // ========================================================================
     // LOW-LEVEL BUFFER HELPERS
     // ========================================================================
 
-    fn EmitRaw(& mut self, Text: & str)
+    fn EmitRaw( & mut self, Text: & str)
     {
         if self.Monolith_Aborted
         { return ; }
@@ -139,33 +117,30 @@ impl <'a> Typst_Cst_Emitter<'a>
         if let Some(LastNl) = Text.rfind('\n')
         {
             self.Current_Col = Text[LastNl + 1..].chars().count();
-            self.Line_Has_Content = ! Text[LastNl + 1..].chars().all(| C | C == ' ' || C == '\t');
+            self.Line_Has_Content = ! Text[LastNl + 1..].chars().all( | C | C == ' ' || C == '\t');
         }
         else
         {
             self.Current_Col += Text.chars().count();
-            if ! Text.chars().all(| C | C == ' ' || C == '\t')
+            if ! Text.chars().all( | C | C == ' ' || C == '\t')
             { self.Line_Has_Content = true; }
         }
     }
 
-    fn EmitCodeRaw(& mut self, Text: & str, Level: usize)
+    fn EmitCodeRaw( & mut self, Text: & str, Level: usize)
     {
         if ! self.Line_Has_Content && self.Current_Col == 0 && Level > 0
         { self.EmitIndent(Level); }
         self.EmitRaw(Text);
     }
 
-    fn EmitSpaceInCode(& mut self)
+    fn EmitSpaceInCode( & mut self)
     {
         if self.Line_Has_Content && ! self.Output.ends_with(' ') && ! self.Output.ends_with('\n')
-        {
-            self.Output.push(' ');
-            self.Current_Col += 1;
-        }
+        { self.Output.push(' '); self.Current_Col += 1; }
     }
 
-    fn EmitIndent(& mut self, Level: usize)
+    fn EmitIndent( & mut self, Level: usize)
     {
         if self.Monolith_Aborted
         { return ; }
@@ -177,7 +152,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
     }
 
-    fn WriteCodeNewline(& mut self)
+    fn WriteCodeNewline( & mut self)
     {
         if self.Monolith_Aborted
         { return ; }
@@ -188,64 +163,40 @@ impl <'a> Typst_Cst_Emitter<'a>
         self.Line_Has_Content = false;
     }
 
-    fn EnsureCodeNewline(& mut self)
+    fn EnsureCodeNewline( & mut self)
     {
         if self.Line_Has_Content
-        {
-            self.WriteCodeNewline();
-        }
+        { self.WriteCodeNewline(); }
         else
-        {
-            while self.Output.ends_with(' ') || self.Output.ends_with('\t')
-            { self.Output.pop(); }
-            self.Current_Col = 0;
-        }
+        { while self.Output.ends_with(' ') || self.Output.ends_with('\t') { self.Output.pop(); } self.Current_Col = 0; }
     }
 
-    fn EmitCodeBlankLine(& mut self)
+    fn EmitCodeBlankLine( & mut self)
     {
         if ! self.Config.Preserve_Empty_Lines || self.Config.Max_Blank_Lines == 0 || self.Output.is_empty()
         { return ; }
         self.EnsureCodeNewline();
         if ! self.Output.ends_with("\n\n")
-        {
-            self.Output.push('\n');
-            self.Current_Col = 0;
-            self.Line_Has_Content = false;
-        }
+        { self.Output.push('\n'); self.Current_Col = 0; self.Line_Has_Content = false; }
     }
 
-    fn TrimCodeTrailingSpaceBeforePunct(& mut self)
-    {
-        while self.Output.ends_with(' ')
-        {
-            self.Output.pop();
-            self.Current_Col = self.Current_Col.saturating_sub(1);
-        }
-    }
+    fn TrimCodeTrailingSpaceBeforePunct( & mut self)
+    { while self.Output.ends_with(' ') { self.Output.pop(); self.Current_Col = self.Current_Col.saturating_sub(1); } }
 
-    fn EffectiveStartCol(& self, Level: usize) -> usize
-    {
-        if self.Line_Has_Content
-        { self.Current_Col }
-        else
-        { Level * self.Config.Indent_Width }
-    }
+    fn EffectiveStartCol( & self, Level: usize) -> usize
+    { if self.Line_Has_Content { self.Current_Col } else { Level * self.Config.Indent_Width } }
 
     // ========================================================================
     // EXHAUSTIVE CST DISPATCHER (ZERO WILDCARDS)
     // ========================================================================
 
-    fn EmitNode(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitNode( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         if self.Monolith_Aborted
         { return ; }
 
         if Ctx.Monolith_Only && (self.Output.contains('\n') || self.Current_Col > self.Max_Monolith_Col)
-        {
-            self.Monolith_Aborted = true;
-            return ;
-        }
+        { self.Monolith_Aborted = true; return ; }
 
         match Node.kind()
         {
@@ -296,9 +247,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             SyntaxKind::Markup => self.EmitMarkup(Node, Ctx, None),
             SyntaxKind::Strong | SyntaxKind::Emph | SyntaxKind::Heading | SyntaxKind::ListItem
             | SyntaxKind::EnumItem | SyntaxKind::TermItem | SyntaxKind::Ref =>
-            {
-                self.EmitMarkupComposite(Node, Ctx);
-            }
+            { self.EmitMarkupComposite(Node, Ctx); }
             SyntaxKind::ContentBlock => self.EmitContentBlock(Node, Ctx),
 
             // Math Nodes
@@ -405,7 +354,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
     }
 
-    fn EmitVerbatimNode(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitVerbatimNode( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let Text = Node.full_text();
         if Ctx.Mode == SyntaxMode::Code && ! self.Line_Has_Content && self.Current_Col == 0 && Ctx.Indent_Level > 0
@@ -413,44 +362,31 @@ impl <'a> Typst_Cst_Emitter<'a>
         self.EmitRaw( & Text);
     }
 
-    fn EmitRawNode(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitRawNode( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         if Ctx.Mode == SyntaxMode::Code && ! self.Line_Has_Content && self.Current_Col == 0 && Ctx.Indent_Level > 0
         { self.EmitIndent(Ctx.Indent_Level); }
 
         if ! Ctx.Monolith_Only
-        {
-            if let Some(FormattedRaw) = self.TryFormatTypstRawBlock(Node, Ctx.Allow_Unlabeled_Raw_Doc_Arg)
-            {
-                self.EmitRaw( & FormattedRaw);
-                return ;
-            }
-        }
+        { if let Some(FormattedRaw) = self.TryFormatTypstRawBlock(Node, Ctx.Allow_Unlabeled_Raw_Doc_Arg) { self.EmitRaw( & FormattedRaw); return ; } }
 
         self.EmitRaw( & Node.full_text());
     }
 
-    fn ComputeRawBlockIndentAndConfig(& self, ClosingIndent: & str) -> (String, Config_Settings)
+    fn ComputeRawBlockIndentAndConfig( & self, ClosingIndent: & str) -> (String, Config_Settings)
     {
         let TargetBodyIndent: String = if self.IsCurrentLineOnlyWhitespace()
-        {
-            if let Some(LastNl) = self.Output.rfind('\n')
-            { self.Output[LastNl + 1..].to_string() }
-            else
-            { self.Output.clone() }
-        }
+        { if let Some(LastNl) = self.Output.rfind('\n') { self.Output[LastNl + 1..].to_string() } else { self.Output.clone() } }
         else
-        {
-            ClosingIndent.to_string()
-        };
+        { ClosingIndent.to_string() };
 
         let TargetIndentCols: usize = TargetBodyIndent
-            .chars()
-            .map(| C | if C == '\t' { self.Config.Indent_Width } else { 1 })
-            .sum();
+       .chars()
+       .map( | C | if C == '\t' { self.Config.Indent_Width } else { 1 })
+       .sum();
         let EffectiveCanvas = self.Config.Canvas_Width
-            .saturating_sub(TargetIndentCols)
-            .max(self.Config.Indent_Width.max(1) * 4);
+       .saturating_sub(TargetIndentCols)
+       .max(self.Config.Indent_Width.max(1) * 4);
 
         let mut InnerConfig = self.Config.clone();
         InnerConfig.Canvas_Width = EffectiveCanvas;
@@ -459,17 +395,14 @@ impl <'a> Typst_Cst_Emitter<'a>
 
     fn AssembleFencedRawBlock(Block: & Typst_Fenced_Raw_Block<'_>, TargetBodyIndent: & str, FormattedInner: & str) -> String
     {
-        let mut Assembled = String::new ();
+        let mut Assembled = String:: new ();
         Assembled.push_str(Block.Delim);
         Assembled.push_str(Block.Lang);
         Assembled.push('\n');
         for Line in FormattedInner.split('\n')
         {
             if ! Line.is_empty()
-            {
-                Assembled.push_str(TargetBodyIndent);
-                Assembled.push_str(Line);
-            }
+            { Assembled.push_str(TargetBodyIndent); Assembled.push_str(Line); }
             Assembled.push('\n');
         }
         Assembled.push_str(TargetBodyIndent);
@@ -482,10 +415,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         let OrigRoot = ParseTypstRawBody(Source, Mode);
         let mut Formatted = Typst_Cst_Emitter::New(Config).EmitDocument( & OrigRoot);
         if Mode == Typst_Raw_Parse_Mode::Code || ! Source.ends_with('\n')
-        {
-            while Formatted.ends_with('\n')
-            { Formatted.pop(); }
-        }
+        { while Formatted.ends_with('\n') { Formatted.pop(); } }
         if VerifyRawInnerParseAndEquivalence(Source, & Formatted, Mode).is_err()
         { return None; }
         if RequireLafs && VerifyLafsComplianceInMode( & Formatted, Mode).is_err()
@@ -493,13 +423,11 @@ impl <'a> Typst_Cst_Emitter<'a>
         Some(Formatted)
     }
 
-    fn TryFormatTypstRawBlock(& self, Node: & SyntaxNode, AllowUnlabeled: bool) -> Option<String>
+    fn TryFormatTypstRawBlock( & self, Node: & SyntaxNode, AllowUnlabeled: bool) -> Option<String>
     {
         let Envelope = ExtractTypstFencedRawBlockEnvelopeWithContext(Node, AllowUnlabeled)?;
         if HasDocHarnessDirective( & Envelope.Dedented_Body)
-        {
-            return self.TryFormatDocHarnessRawBlock( & Envelope, AllowUnlabeled);
-        }
+        { return self.TryFormatDocHarnessRawBlock( & Envelope, AllowUnlabeled); }
 
         let Block = ExtractFormattableTypstRawBlockWithContext(Node, AllowUnlabeled)?;
         let (TargetBodyIndent, InnerConfig) = self.ComputeRawBlockIndentAndConfig( & Block.Closing_Indent);
@@ -514,7 +442,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         if ReParsed.diagnosis().errors || ! ReErrors.is_empty()
         { return None; }
 
-        let ReRaw = ReParsed.children().find(| N | N.kind() == SyntaxKind::Raw)?;
+        let ReRaw = ReParsed.children().find( | N | N.kind() == SyntaxKind::Raw)?;
         let ReBlock = ExtractFormattableTypstRawBlockWithContext(ReRaw, AllowUnlabeled)?;
         if ReBlock.Delim != Block.Delim || ReBlock.Lang != Block.Lang
         { return None; }
@@ -524,12 +452,12 @@ impl <'a> Typst_Cst_Emitter<'a>
         Some(Assembled)
     }
 
-    fn TryFormatDocHarnessRawBlock(& self, Block: & Typst_Fenced_Raw_Block<'_>, AllowUnlabeled: bool) -> Option<String>
+    fn TryFormatDocHarnessRawBlock( & self, Block: & Typst_Fenced_Raw_Block<'_>, AllowUnlabeled: bool) -> Option<String>
     {
         let Chunks = PartitionDocHarnessChunks( & Block.Dedented_Body, Block.Parse_Mode)?;
         let (TargetBodyIndent, InnerConfig) = self.ComputeRawBlockIndentAndConfig( & Block.Closing_Indent);
 
-        let mut OutLines: Vec<String> = Vec::new ();
+        let mut OutLines: Vec<String> = Vec:: new ();
         for Chunk in Chunks
         {
             match Chunk
@@ -545,30 +473,27 @@ impl <'a> Typst_Cst_Emitter<'a>
                 {
                     let MarkerStr = Run.Marker.AsStr();
                     let BaseCols: usize = Run.Base_Indent
-                        .chars()
-                        .map(| C | if C == '\t' { self.Config.Indent_Width } else { 1 })
-                        .sum();
+                   .chars()
+                   .map( | C | if C == '\t' { self.Config.Indent_Width } else { 1 })
+                   .sum();
                     let PrefixCols = BaseCols + MarkerStr.len() + 1;
                     let mut RunConfig = InnerConfig.clone();
                     RunConfig.Canvas_Width = InnerConfig.Canvas_Width
-                        .saturating_sub(PrefixCols)
-                        .max(InnerConfig.Indent_Width.max(1) * 4);
+                   .saturating_sub(PrefixCols)
+                   .max(InnerConfig.Indent_Width.max(1) * 4);
 
                     if let Some(FormattedRun) = Self::FormatRawSnippetIfValid( & Run.Stripped_Source, Block.Parse_Mode, & RunConfig, true)
                     {
                         for Line in FormattedRun.split('\n')
                         {
                             if Line.trim().is_empty()
-                            { OutLines.push(format!("{}{}", Run.Base_Indent, MarkerStr)); }
+                            { OutLines.push(format ! ("{}{}", Run.Base_Indent, MarkerStr)); }
                             else
-                            { OutLines.push(format!("{}{} {}", Run.Base_Indent, MarkerStr, Line)); }
+                            { OutLines.push(format ! ("{}{} {}", Run.Base_Indent, MarkerStr, Line)); }
                         }
                     }
                     else
-                    {
-                        for OrigLine in Run.Original_Lines
-                        { OutLines.push(OrigLine); }
-                    }
+                    { for OrigLine in Run.Original_Lines { OutLines.push(OrigLine); } }
                 }
             }
         }
@@ -592,7 +517,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         if ReParsed.diagnosis().errors || ! ReErrors.is_empty()
         { return None; }
 
-        let ReRaw = ReParsed.children().find(| N | N.kind() == SyntaxKind::Raw)?;
+        let ReRaw = ReParsed.children().find( | N | N.kind() == SyntaxKind::Raw)?;
         let ReBlock = ExtractTypstFencedRawBlockEnvelopeWithContext(ReRaw, AllowUnlabeled)?;
         if ReBlock.Delim != Block.Delim || ReBlock.Lang != Block.Lang
         { return None; }
@@ -612,7 +537,7 @@ impl <'a> Typst_Cst_Emitter<'a>
     // REGIME 2: MARKUP & CONTENT MODE
     // ========================================================================
 
-    fn ComputeLinePrefixLenBeforeCurrentPos(& self) -> usize
+    fn ComputeLinePrefixLenBeforeCurrentPos( & self) -> usize
     {
         if let Some(LastNl) = self.Output.rfind('\n')
         { self.Output[LastNl + 1..].chars().count() }
@@ -620,16 +545,16 @@ impl <'a> Typst_Cst_Emitter<'a>
         { self.Output.chars().count() }
     }
 
-    fn IsCurrentLineOnlyWhitespace(& self) -> bool
+    fn IsCurrentLineOnlyWhitespace( & self) -> bool
     {
         let Tail = if let Some(LastNl) = self.Output.rfind('\n')
         { & self.Output[LastNl + 1..] }
         else
         { & self.Output };
-        Tail.chars().all(| C | C == ' ' || C == '\t')
+        Tail.chars().all( | C | C == ' ' || C == '\t')
     }
 
-    fn EmitMarkup(& mut self, Node: & SyntaxNode, Ctx: Emit_Context, ReindentDelta: Option<(usize, usize)>)
+    fn EmitMarkup( & mut self, Node: & SyntaxNode, Ctx: Emit_Context, ReindentDelta: Option < (usize, usize) >)
     {
         let Children = Node.children().as_slice();
         let mut I = 0;
@@ -647,10 +572,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                 {
                     let Next = & Children[I + 1];
                     if Next.kind().is_trivia() || Next.kind() == SyntaxKind::Error
-                    {
-                        I += 1;
-                        continue;
-                    }
+                    { I += 1; continue ; }
                     let CodeCtx = Emit_Context
                     {
                         Mode: SyntaxMode::Code,
@@ -669,10 +591,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     I += 2;
                     // Preserve immediately attached Semicolon if present in Markup (`#x;`)
                     if I < Children.len() && Children[I].kind() == SyntaxKind::Semicolon
-                    {
-                        self.EmitRaw(";");
-                        I += 1;
-                    }
+                    { self.EmitRaw(";"); I += 1; }
                     continue;
                 }
                 I += 1;
@@ -692,10 +611,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                         self.EmitRaw( & NewlinesOnly);
                     }
                     else
-                    {
-                        let Reindented = ReindentMarkupTrivia(Text, OldBase, NewBase, self.Config);
-                        self.EmitRaw( & Reindented);
-                    }
+                    { let Reindented = ReindentMarkupTrivia(Text, OldBase, NewBase, self.Config); self.EmitRaw( & Reindented); }
                     I += 1;
                     continue;
                 }
@@ -706,41 +622,35 @@ impl <'a> Typst_Cst_Emitter<'a>
                 // ContentBlock inside Markup directly (not code): check if nested or Ref
                 self.EmitContentBlock(Child, Ctx);
             }
-            else if matches!(CKind, SyntaxKind::Strong | SyntaxKind::Emph | SyntaxKind::Heading | SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem | SyntaxKind::Ref)
-            {
-                self.EmitMarkupCompositeWithDelta(Child, Ctx, ReindentDelta);
-            }
+            else if matches!
+            (
+                CKind, SyntaxKind::Strong | SyntaxKind::Emph | SyntaxKind::Heading | SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem | SyntaxKind::Ref
+            )
+            { self.EmitMarkupCompositeWithDelta(Child, Ctx, ReindentDelta); }
             else
-            {
-                self.EmitNode(Child, Ctx);
-            }
+            { self.EmitNode(Child, Ctx); }
 
             I += 1;
         }
     }
 
-    fn EmitMarkupComposite(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
-    {
-        self.EmitMarkupCompositeWithDelta(Node, Ctx, None);
-    }
+    fn EmitMarkupComposite( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    { self.EmitMarkupCompositeWithDelta(Node, Ctx, None); }
 
-    fn EmitMarkupCompositeWithDelta(& mut self, Node: & SyntaxNode, Ctx: Emit_Context, ReindentDelta: Option<(usize, usize)>)
+    fn EmitMarkupCompositeWithDelta( & mut self, Node: & SyntaxNode, Ctx: Emit_Context, ReindentDelta: Option < (usize, usize) >)
     {
         let Children = Node.children().as_slice();
         for Child in Children
         {
             if Child.kind() == SyntaxKind::Markup
-            {
-                self.EmitMarkup(Child, Ctx, ReindentDelta);
-            }
+            { self.EmitMarkup(Child, Ctx, ReindentDelta); }
             else if Child.kind() == SyntaxKind::ContentBlock
-            {
-                self.EmitContentBlock(Child, Ctx);
-            }
-            else if matches!(Child.kind(), SyntaxKind::Strong | SyntaxKind::Emph | SyntaxKind::Heading | SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem | SyntaxKind::Ref)
-            {
-                self.EmitMarkupCompositeWithDelta(Child, Ctx, ReindentDelta);
-            }
+            { self.EmitContentBlock(Child, Ctx); }
+            else if matches!
+            (
+                Child.kind(), SyntaxKind::Strong | SyntaxKind::Emph | SyntaxKind::Heading | SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem | SyntaxKind::Ref
+            )
+            { self.EmitMarkupCompositeWithDelta(Child, Ctx, ReindentDelta); }
             else if matches!(Child.kind(), SyntaxKind::SpaceWithNewline | SyntaxKind::Parbreak)
             {
                 if let Some((OldBase, NewBase)) = ReindentDelta
@@ -749,18 +659,14 @@ impl <'a> Typst_Cst_Emitter<'a>
                     self.EmitRaw( & Reindented);
                 }
                 else
-                {
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitRaw(Child.leaf_text()); }
             }
             else
-            {
-                self.EmitNode(Child, Ctx);
-            }
+            { self.EmitNode(Child, Ctx); }
         }
     }
 
-    fn EmitContentBlock(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitContentBlock( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let Children = Node.children().as_slice();
         let IsDetachable = IsDetachableMultilineContentBlock(Node);
@@ -772,7 +678,9 @@ impl <'a> Typst_Cst_Emitter<'a>
                 if self.Monolith_Aborted
                 { return ; }
                 if Child.kind() == SyntaxKind::Markup
-                { self.EmitMarkup(Child, Emit_Context { Mode: SyntaxMode::Markup, In_Interior_Expr: false, ..Ctx }, None); }
+                {
+                    self.EmitMarkup(Child, Emit_Context { Mode: SyntaxMode::Markup, In_Interior_Expr: false,..Ctx }, None);
+                }
                 else
                 { self.EmitRaw( & Child.full_text()); }
             }
@@ -787,7 +695,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             self.EmitRaw("[");
 
             let NewBaseIndent = (Ctx.Indent_Level + 1) * self.Config.Indent_Width;
-            if let Some(MarkupNode) = Children.iter().find(| C | C.kind() == SyntaxKind::Markup)
+            if let Some(MarkupNode) = Children.iter().find( | C | C.kind() == SyntaxKind::Markup)
             {
                 let OldBase = ComputeMarkupInteriorBaseIndent(MarkupNode);
                 let InnerCtx = Emit_Context
@@ -821,25 +729,28 @@ impl <'a> Typst_Cst_Emitter<'a>
         else
         { self.Current_Col };
 
-        let EdgeShiftDelta: Option<(usize, usize)> = if Node.full_text().contains('\n')
+        let EdgeShiftDelta: Option < (usize, usize) > = if Node.full_text().contains('\n')
         {
-            Children.iter().find(| C | C.kind() == SyntaxKind::Markup).and_then(| MarkupNode |
-            {
-                let HasIndentSensitiveList = MarkupNode.children().any(| M | matches!(M.kind(), SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem));
-                if ! HasIndentSensitiveList
-                { return None; }
-                let OldOpenCol = OpenHint?;
-                if NewOpenCol > OldOpenCol
-                { Some((0, NewOpenCol - OldOpenCol)) }
-                else if OldOpenCol > NewOpenCol
+            Children.iter().find( | C | C.kind() == SyntaxKind::Markup).and_then
+            (
+                | MarkupNode |
                 {
-                    let Diff = OldOpenCol - NewOpenCol;
-                    let MinIndent = ComputeMarkupInteriorBaseIndent(MarkupNode);
-                    if MinIndent >= Diff { Some((Diff, 0)) } else { None }
+                    let HasIndentSensitiveList = MarkupNode.children().any( | M | matches ! (M.kind(), SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem));
+                    if ! HasIndentSensitiveList
+                    { return None; }
+                    let OldOpenCol = OpenHint?;
+                    if NewOpenCol > OldOpenCol
+                    { Some((0, NewOpenCol - OldOpenCol)) }
+                    else if OldOpenCol > NewOpenCol
+                    {
+                        let Diff = OldOpenCol - NewOpenCol;
+                        let MinIndent = ComputeMarkupInteriorBaseIndent(MarkupNode);
+                        if MinIndent >= Diff { Some((Diff, 0)) } else { None }
+                    }
+                    else
+                    { None }
                 }
-                else
-                { None }
-            })
+            )
         }
         else
         { None };
@@ -867,7 +778,9 @@ impl <'a> Typst_Cst_Emitter<'a>
             else if Child.kind() == SyntaxKind::LeftBracket
             {
                 if Ctx.Mode == SyntaxMode::Code && ! self.Line_Has_Content && self.Current_Col == 0 && Ctx.Indent_Level > 0
-                { self.EmitIndent(Ctx.Indent_Level); }
+                {
+                    self.EmitIndent(Ctx.Indent_Level);
+                }
                 self.EmitRaw("[");
             }
             else if Child.kind() == SyntaxKind::RightBracket
@@ -877,9 +790,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                 self.EmitRaw("]");
             }
             else
-            {
-                self.EmitRaw( & Child.full_text());
-            }
+            { self.EmitRaw( & Child.full_text()); }
         }
     }
 
@@ -887,14 +798,11 @@ impl <'a> Typst_Cst_Emitter<'a>
     // REGIME 3: MATH MODE
     // ========================================================================
 
-    fn EmitMathComposite(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitMathComposite( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let Children = Node.children().as_slice();
         if Children.is_empty()
-        {
-            self.EmitRaw(Node.leaf_text());
-            return ;
-        }
+        { self.EmitRaw(Node.leaf_text()); return ; }
 
         let MathCtx = Emit_Context
         {
@@ -925,10 +833,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                 {
                     let Next = & Children[I + 1];
                     if Next.kind().is_trivia() || Next.kind() == SyntaxKind::Error
-                    {
-                        I += 1;
-                        continue;
-                    }
+                    { I += 1; continue ; }
                     let CodeCtx = Emit_Context
                     {
                         Mode: SyntaxMode::Code,
@@ -946,10 +851,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     self.EmitNode(Next, CodeCtx);
                     I += 2;
                     if I < Children.len() && Children[I].kind() == SyntaxKind::Semicolon
-                    {
-                        self.EmitRaw(";");
-                        I += 1;
-                    }
+                    { self.EmitRaw(";"); I += 1; }
                     continue;
                 }
                 I += 1;
@@ -959,7 +861,9 @@ impl <'a> Typst_Cst_Emitter<'a>
             if CKind == SyntaxKind::Dollar
             {
                 if I == 0 && ! self.Line_Has_Content && self.Current_Col == 0 && Ctx.Mode == SyntaxMode::Code && Ctx.Indent_Level > 0
-                { self.EmitIndent(Ctx.Indent_Level); }
+                {
+                    self.EmitIndent(Ctx.Indent_Level);
+                }
                 self.EmitRaw("$");
             }
             else if (CKind == SyntaxKind::Named || CKind == SyntaxKind::Spread) && Node.kind() == SyntaxKind::MathArgs
@@ -980,21 +884,13 @@ impl <'a> Typst_Cst_Emitter<'a>
                 | SyntaxKind::MathFrac
                 | SyntaxKind::MathRoot
             )
-            {
-                self.EmitMathComposite(Child, MathCtx);
-            }
+            { self.EmitMathComposite(Child, MathCtx); }
             else if Child.kind().is_trivia()
-            {
-                self.EmitRaw(Child.leaf_text());
-            }
+            { self.EmitRaw(Child.leaf_text()); }
             else if Child.children().len() == 0
-            {
-                self.EmitRaw(Child.leaf_text());
-            }
+            { self.EmitRaw(Child.leaf_text()); }
             else
-            {
-                self.EmitNode(Child, MathCtx);
-            }
+            { self.EmitNode(Child, MathCtx); }
 
             I += 1;
         }
@@ -1004,7 +900,7 @@ impl <'a> Typst_Cst_Emitter<'a>
     // REGIME 1: CODE MODE & LAFS CONTAINER ENGINE
     // ========================================================================
 
-    fn TryRenderMonolith(& self, Node: & SyntaxNode, Mode: SyntaxMode, MaxWidth: usize) -> Option<String>
+    fn TryRenderMonolith( & self, Node: & SyntaxNode, Mode: SyntaxMode, MaxWidth: usize) -> Option<String>
     {
         if ContainsForcedBreak(Node, Mode)
         { return None; }
@@ -1038,12 +934,12 @@ impl <'a> Typst_Cst_Emitter<'a>
         { Some(Trial.Output) }
     }
 
-    fn CollectSoleChildChain<'n>(& self, Node: &'n SyntaxNode) -> Option<Vec<(Delim_Shape, &'n SyntaxNode)>>
+    fn CollectSoleChildChain<'n>( & self, Node: & 'n SyntaxNode) -> Option < Vec < (Delim_Shape, & 'n SyntaxNode) >>
     {
         if ! self.Config.Allow_Brace_Grouping
         { return None; }
 
-        let mut Chain: Vec<(Delim_Shape, &'n SyntaxNode)> = Vec::new ();
+        let mut Chain: Vec < (Delim_Shape, & 'n SyntaxNode) > = Vec:: new ();
         let mut Current = Node;
 
         loop
@@ -1053,26 +949,17 @@ impl <'a> Typst_Cst_Emitter<'a>
                 SyntaxKind::CodeBlock => Delim_Shape::Brace,
                 SyntaxKind::Parenthesized | SyntaxKind::Array | SyntaxKind::Dict | SyntaxKind::Destructuring => Delim_Shape::Paren,
                 SyntaxKind::Params =>
-                {
-                    if ! Current.children().any(| C | C.kind() == SyntaxKind::LeftParen)
-                    { break ; }
-                    Delim_Shape::Paren
-                }
+                { if ! Current.children().any( | C | C.kind() == SyntaxKind::LeftParen) { break ; } Delim_Shape::Paren }
                 SyntaxKind::Args =>
                 {
-                    let HasParen = Current.children().any(| C | C.kind() == SyntaxKind::LeftParen);
-                    let HasContent = Current.children().any(| C | C.kind() == SyntaxKind::ContentBlock);
+                    let HasParen = Current.children().any( | C | C.kind() == SyntaxKind::LeftParen);
+                    let HasContent = Current.children().any( | C | C.kind() == SyntaxKind::ContentBlock);
                     if ! HasParen || HasContent
                     { break ; }
                     Delim_Shape::Paren
                 }
                 SyntaxKind::ContentBlock =>
-                {
-                    if IsDetachableMultilineContentBlock(Current)
-                    { Delim_Shape::Bracket }
-                    else
-                    { break ; }
-                }
+                { if IsDetachableMultilineContentBlock(Current) { Delim_Shape::Bracket } else { break ; } }
                 _ => break,
             };
 
@@ -1080,10 +967,7 @@ impl <'a> Typst_Cst_Emitter<'a>
 
             let NextSole = Self::FindSoleLinkableChild(Current);
             match NextSole
-            {
-                Some(Child) => Current = Child,
-                None => break,
-            }
+            { Some(Child) => Current = Child, None => break , }
         }
 
         if Chain.len() >= 2
@@ -1092,23 +976,23 @@ impl <'a> Typst_Cst_Emitter<'a>
         { None }
     }
 
-    fn FindSoleLinkableChild<'n>(Container: &'n SyntaxNode) -> Option<&'n SyntaxNode>
+    fn FindSoleLinkableChild<'n>(Container: & 'n SyntaxNode) -> Option< & 'n SyntaxNode>
     {
         match Container.kind()
         {
             SyntaxKind::CodeBlock =>
             {
-                let OuterNonWs: Vec<& SyntaxNode> = Container
-                    .children()
-                    .filter(| C | ! matches!(C.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline | SyntaxKind::LeftBrace | SyntaxKind::RightBrace))
-                    .collect();
+                let OuterNonWs: Vec< & SyntaxNode> = Container
+               .children()
+               .filter( | C | ! matches ! (C.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline | SyntaxKind::LeftBrace | SyntaxKind::RightBrace))
+               .collect();
                 if OuterNonWs.len() != 1 || OuterNonWs[0].kind() != SyntaxKind::Code
                 { return None; }
                 let CodeNode = OuterNonWs[0];
-                let NonWs: Vec<& SyntaxNode> = CodeNode
-                    .children()
-                    .filter(| C | ! matches!(C.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline))
-                    .collect();
+                let NonWs: Vec< & SyntaxNode> = CodeNode
+               .children()
+               .filter( | C | ! matches ! (C.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline))
+               .collect();
                 if NonWs.len() == 1 && Self::IsChainableInner(NonWs[0])
                 { Some(NonWs[0]) }
                 else
@@ -1116,10 +1000,10 @@ impl <'a> Typst_Cst_Emitter<'a>
             }
             SyntaxKind::Parenthesized | SyntaxKind::Array | SyntaxKind::Params | SyntaxKind::Destructuring | SyntaxKind::Args =>
             {
-                let NonWs: Vec<& SyntaxNode> = Container
-                    .children()
-                    .filter(| C | ! matches!(C.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline | SyntaxKind::LeftParen | SyntaxKind::RightParen))
-                    .collect();
+                let NonWs: Vec< & SyntaxNode> = Container
+               .children()
+               .filter( | C | ! matches ! (C.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline | SyntaxKind::LeftParen | SyntaxKind::RightParen))
+               .collect();
                 if NonWs.len() == 1 && Self::IsChainableInner(NonWs[0])
                 { Some(NonWs[0]) }
                 else
@@ -1143,28 +1027,26 @@ impl <'a> Typst_Cst_Emitter<'a>
             | SyntaxKind::Array
             | SyntaxKind::Dict
             | SyntaxKind::Destructuring => true,
-            SyntaxKind::Params => Node.children().any(| C | C.kind() == SyntaxKind::LeftParen),
-            SyntaxKind::Args => Node.children().any(| C | C.kind() == SyntaxKind::LeftParen)
-                && ! Node.children().any(| C | C.kind() == SyntaxKind::ContentBlock),
+            SyntaxKind::Params => Node.children().any( | C | C.kind() == SyntaxKind::LeftParen),
+            SyntaxKind::Args => Node.children().any( | C | C.kind() == SyntaxKind::LeftParen)
+            && ! Node.children().any( | C | C.kind() == SyntaxKind::ContentBlock),
             SyntaxKind::ContentBlock => IsDetachableMultilineContentBlock(Node),
             _ => false,
         }
     }
 
-    fn TryRenderParenSliceMonolith(& self, Node: & SyntaxNode, MaxWidth: usize) -> Option<String>
+    fn TryRenderParenSliceMonolith( & self, Node: & SyntaxNode, MaxWidth: usize) -> Option<String>
     {
-        if Node.kind() == SyntaxKind::Params && ! Node.children().any(| C | C.kind() == SyntaxKind::LeftParen)
+        if Node.kind() == SyntaxKind::Params && ! Node.children().any( | C | C.kind() == SyntaxKind::LeftParen)
         {
             return self.TryRenderMonolith(Node, SyntaxMode::Code, MaxWidth);
         }
         if Node.kind() != SyntaxKind::Args
-        {
-            return self.TryRenderMonolith(Node, SyntaxMode::Code, MaxWidth);
-        }
+        { return self.TryRenderMonolith(Node, SyntaxMode::Code, MaxWidth); }
 
         let Children = Node.children().as_slice();
-        let EndIdx = Children.iter().rposition(| C | C.kind() == SyntaxKind::RightParen)?;
-        let Slice = & Children[..= EndIdx];
+        let EndIdx = Children.iter().rposition( | C | C.kind() == SyntaxKind::RightParen)?;
+        let Slice = & Children[..=EndIdx];
 
         let mut TotalContainers = 1usize;
         for Child in Slice
@@ -1203,30 +1085,24 @@ impl <'a> Typst_Cst_Emitter<'a>
         { Some(Trial.Output) }
     }
 
-    fn EmitCodeContainer(& mut self, Node: & SyntaxNode, Ctx: Emit_Context, Detachable: bool)
+    fn EmitCodeContainer( & mut self, Node: & SyntaxNode, Ctx: Emit_Context, Detachable: bool)
     {
         let Kind = Node.kind();
-        if Kind == SyntaxKind::Params && ! Node.children().any(| C | C.kind() == SyntaxKind::LeftParen)
+        if Kind == SyntaxKind::Params && ! Node.children().any( | C | C.kind() == SyntaxKind::LeftParen)
         {
             for Child in Node.children()
-            {
-                if ! matches!(Child.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline)
-                { self.EmitNode(Child, Ctx); }
-            }
+            { if ! matches ! (Child.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline) { self.EmitNode(Child, Ctx); } }
             return ;
         }
         let Shape = if Kind == SyntaxKind::CodeBlock { Delim_Shape::Brace } else { Delim_Shape::Paren };
 
         // 1. Monolith First
         if Ctx.Monolith_Only
-        {
-            self.EmitContainerAsMonolith(Node, Ctx);
-            return ;
-        }
+        { self.EmitContainerAsMonolith(Node, Ctx); return ; }
 
         let EffectiveDetachable = Detachable
-            && (! Ctx.Atomic || Ctx.Hash_At_Line_Start || Ctx.Inside_Parens)
-            && (! Ctx.In_Control_Header || Ctx.Inside_Parens);
+        && ( ! Ctx.Atomic || Ctx.Hash_At_Line_Start || Ctx.Inside_Parens)
+        && ( ! Ctx.In_Control_Header || Ctx.Inside_Parens);
 
         let CurrentStart = self.EffectiveStartCol(Ctx.Indent_Level);
         let Remaining = self.Config.Canvas_Width.saturating_sub(CurrentStart);
@@ -1257,26 +1133,24 @@ impl <'a> Typst_Cst_Emitter<'a>
         // statement-start / paren context), `typst-syntax`'s `is_valid_lafs_call` requires a direct call signal
         // (`SpaceWithNewline`, `Comma`, `Named`, etc.) inside detached `Args`, so `Args` must expand directly.
         let AllowGrouping = EffectiveDetachable
-            && ! (Kind == SyntaxKind::Args && (Ctx.In_Interior_Expr || (! Ctx.Inside_Parens && ! Ctx.At_Stmt_Start)));
+        && !(Kind == SyntaxKind::Args && (Ctx.In_Interior_Expr || ( ! Ctx.Inside_Parens && ! Ctx.At_Stmt_Start)));
         if AllowGrouping
         {
             if let Some(Chain) = self.CollectSoleChildChain(Node)
             {
-                let OpenRun: String = Chain.iter().map(| (S, _) | S.Open()).collect();
-                let CloseRun: String = Chain.iter().rev().map(| (S, _) | S.Close()).collect();
+                let OpenRun: String = Chain.iter().map( | (S, _) | S.Open()).collect();
+                let CloseRun: String = Chain.iter().rev().map( | (S, _) | S.Close()).collect();
                 let (InnerShape, Innermost) = * Chain.last().unwrap();
 
-                if ! (Ctx.Atomic && ( ! self.Line_Has_Content || self.Output.ends_with('#')))
-                {
-                    self.EnsureCodeNewline();
-                }
+                if !(Ctx.Atomic && ( ! self.Line_Has_Content || self.Output.ends_with('#')))
+                { self.EnsureCodeNewline(); }
                 self.EmitIndent(Ctx.Indent_Level);
                 self.EmitRaw( & OpenRun);
 
                 if InnerShape == Delim_Shape::Bracket
                 {
                     let NewBaseIndent = (Ctx.Indent_Level + 1) * self.Config.Indent_Width;
-                    if let Some(MarkupNode) = Innermost.children().find(| C | C.kind() == SyntaxKind::Markup)
+                    if let Some(MarkupNode) = Innermost.children().find( | C | C.kind() == SyntaxKind::Markup)
                     {
                         let OldBase = ComputeMarkupInteriorBaseIndent(MarkupNode);
                         let InnerCtx = Emit_Context
@@ -1334,9 +1208,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             self.EmitRaw(Shape.Open());
         }
         else
-        {
-            self.EmitRaw(Shape.Open());
-        }
+        { self.EmitRaw(Shape.Open()); }
         self.WriteCodeNewline();
 
         let InnerCtx = Emit_Context
@@ -1360,7 +1232,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         self.EmitRaw(Shape.Close());
     }
 
-    fn EmitContainerAsMonolith(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitContainerAsMonolith( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let Kind = Node.kind();
         match Kind
@@ -1368,17 +1240,20 @@ impl <'a> Typst_Cst_Emitter<'a>
             SyntaxKind::CodeBlock =>
             {
                 let Children = Node.children().as_slice();
-                let StartIdx = Children.iter().position(| C | C.kind() == SyntaxKind::LeftBrace).map_or(0, | P | P + 1);
-                let EndIdx = Children.iter().rposition(| C | C.kind() == SyntaxKind::RightBrace).unwrap_or(Children.len());
+                let StartIdx = Children.iter().position( | C | C.kind() == SyntaxKind::LeftBrace).map_or(0, | P | P + 1);
+                let EndIdx = Children.iter().rposition( | C | C.kind() == SyntaxKind::RightBrace).unwrap_or(Children.len());
                 let Interior = & Children[StartIdx..EndIdx];
 
-                let HasContent = Interior.iter().any(| Ch |
-                {
-                    if Ch.kind() == SyntaxKind::Code
-                    { Ch.children().any(| C2 | ! matches!(C2.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline | SyntaxKind::LineComment)) }
-                    else
-                    { ! matches!(Ch.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline | SyntaxKind::LineComment) }
-                });
+                let HasContent = Interior.iter().any
+                (
+                    | Ch |
+                    {
+                        if Ch.kind() == SyntaxKind::Code
+                        { Ch.children().any( | C2 | ! matches ! (C2 .kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline | SyntaxKind::LineComment)) }
+                        else
+                        { ! matches ! (Ch.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline | SyntaxKind::LineComment) }
+                    }
+                );
                 self.EmitCodeRaw("{", Ctx.Indent_Level);
                 if HasContent
                 {
@@ -1397,7 +1272,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                             }
                             SyntaxKind::Code =>
                             {
-                                let HadCodeItems = Ch.children().any(| C2 | ! matches!(C2.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline));
+                                let HadCodeItems = Ch.children().any( | C2 | ! matches ! (C2 .kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline));
                                 if HadCodeItems
                                 {
                                     if ! FirstItem { self.EmitSpaceInCode(); }
@@ -1407,11 +1282,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                             }
                             SyntaxKind::LineComment => { self.Monolith_Aborted = true; return ; }
                             _ =>
-                            {
-                                if ! FirstItem { self.EmitSpaceInCode(); }
-                                self.EmitNode(Ch, Ctx);
-                                FirstItem = false;
-                            }
+                            { if ! FirstItem { self.EmitSpaceInCode(); } self.EmitNode(Ch, Ctx); FirstItem = false; }
                         }
                     }
                     self.TrimCodeTrailingSpaceBeforePunct();
@@ -1425,8 +1296,10 @@ impl <'a> Typst_Cst_Emitter<'a>
                 for Child in Node.children()
                 {
                     if matches!(Child.kind(), SyntaxKind::LeftParen | SyntaxKind::RightParen | SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline)
-                    { continue ; }
-                    self.EmitNode(Child, Emit_Context { Inside_Parens: true, Atomic: false, In_Interior_Expr: false, ..Ctx });
+                    {
+                        continue;
+                    }
+                    self.EmitNode(Child, Emit_Context { Inside_Parens: true, Atomic: false, In_Interior_Expr: false,..Ctx });
                 }
                 self.EmitRaw(")");
             }
@@ -1438,38 +1311,30 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
     }
 
-    fn EmitParenListMonolith(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitParenListMonolith( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let Kind = Node.kind();
         let Children = Node.children().as_slice();
-        let StartIdx = Children.iter().position(| C | C.kind() == SyntaxKind::LeftParen).map_or(0, | P | P + 1);
-        let EndIdx = Children.iter().rposition(| C | C.kind() == SyntaxKind::RightParen).unwrap_or(Children.len());
+        let StartIdx = Children.iter().position( | C | C.kind() == SyntaxKind::LeftParen).map_or(0, | P | P + 1);
+        let EndIdx = Children.iter().rposition( | C | C.kind() == SyntaxKind::RightParen).unwrap_or(Children.len());
         let Slice = & Children[StartIdx..EndIdx];
 
-        let HasLeadingColon = Kind == SyntaxKind::Dict && Slice.iter().any(| C | C.kind() == SyntaxKind::Colon);
-        let ItemsAndComments: Vec<& SyntaxNode> = Slice
-            .iter()
-            .filter(| C | ! matches!(C.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline | SyntaxKind::Comma | SyntaxKind::Colon))
-            .collect();
-        let RealItemCount = ItemsAndComments.iter().filter(| C | C.kind() != SyntaxKind::BlockComment).count();
-        let FirstRealIsSpread = ItemsAndComments.iter().find(| C | C.kind() != SyntaxKind::BlockComment).is_some_and(| C | C.kind() == SyntaxKind::Spread);
+        let HasLeadingColon = Kind == SyntaxKind::Dict && Slice.iter().any( | C | C.kind() == SyntaxKind::Colon);
+        let ItemsAndComments: Vec< & SyntaxNode> = Slice
+       .iter()
+       .filter( | C | ! matches ! (C.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline | SyntaxKind::Comma | SyntaxKind::Colon))
+       .collect();
+        let RealItemCount = ItemsAndComments.iter().filter( | C | C.kind() != SyntaxKind::BlockComment).count();
+        let FirstRealIsSpread = ItemsAndComments.iter().find( | C | C.kind() != SyntaxKind::BlockComment).is_some_and( | C | C.kind() == SyntaxKind::Spread);
 
         if Kind == SyntaxKind::Dict && HasLeadingColon && ItemsAndComments.is_empty()
-        {
-            self.EmitCodeRaw("(:)", Ctx.Indent_Level);
-            return ;
-        }
+        { self.EmitCodeRaw("(:)", Ctx.Indent_Level); return ; }
         if ItemsAndComments.is_empty()
-        {
-            self.EmitCodeRaw("()", Ctx.Indent_Level);
-            return ;
-        }
+        { self.EmitCodeRaw("()", Ctx.Indent_Level); return ; }
 
         self.EmitCodeRaw("(", Ctx.Indent_Level);
         if HasLeadingColon
-        {
-            self.EmitRaw(": ");
-        }
+        { self.EmitRaw(": "); }
 
         let ItemCtx = Emit_Context
         {
@@ -1487,8 +1352,8 @@ impl <'a> Typst_Cst_Emitter<'a>
         };
 
         let MustKeepSingleTrailingComma = matches!(Kind, SyntaxKind::Array | SyntaxKind::Destructuring)
-            && RealItemCount == 1
-            && ! FirstRealIsSpread;
+        && RealItemCount == 1
+        && ! FirstRealIsSpread;
 
         let mut EmittedRealItems = 0usize;
         let mut NeedCommaBeforeNextRealItem = false;
@@ -1497,14 +1362,9 @@ impl <'a> Typst_Cst_Emitter<'a>
             if Token.kind() == SyntaxKind::BlockComment
             {
                 if NeedCommaBeforeNextRealItem
-                {
-                    self.EmitRaw(", ");
-                    NeedCommaBeforeNextRealItem = false;
-                }
+                { self.EmitRaw(", "); NeedCommaBeforeNextRealItem = false; }
                 else if EmittedRealItems > 0 || HasLeadingColon
-                {
-                    self.EmitSpaceInCode();
-                }
+                { self.EmitSpaceInCode(); }
                 self.EmitRaw(Token.leaf_text());
                 if EmittedRealItems == 0
                 { self.EmitRaw(" "); }
@@ -1512,9 +1372,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             }
 
             if NeedCommaBeforeNextRealItem
-            {
-                self.EmitRaw(", ");
-            }
+            { self.EmitRaw(", "); }
             self.EmitNode(Token, ItemCtx);
             EmittedRealItems += 1;
             NeedCommaBeforeNextRealItem = true;
@@ -1526,14 +1384,14 @@ impl <'a> Typst_Cst_Emitter<'a>
         self.EmitRaw(")");
     }
 
-    fn EmitContainerInteriorExpanded(& mut self, Node: & SyntaxNode, InnerCtx: Emit_Context)
+    fn EmitContainerInteriorExpanded( & mut self, Node: & SyntaxNode, InnerCtx: Emit_Context)
     {
         let Kind = Node.kind();
         if Kind == SyntaxKind::CodeBlock
         {
             let Children = Node.children().as_slice();
-            let StartIdx = Children.iter().position(| C | C.kind() == SyntaxKind::LeftBrace).map_or(0, | P | P + 1);
-            let EndIdx = Children.iter().rposition(| C | C.kind() == SyntaxKind::RightBrace).unwrap_or(Children.len());
+            let StartIdx = Children.iter().position( | C | C.kind() == SyntaxKind::LeftBrace).map_or(0, | P | P + 1);
+            let EndIdx = Children.iter().rposition( | C | C.kind() == SyntaxKind::RightBrace).unwrap_or(Children.len());
             let mut BlankLinesPending = 0usize;
             let mut FirstEmitted = false;
             for Child in & Children[StartIdx..EndIdx]
@@ -1595,10 +1453,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
 
         if Kind == SyntaxKind::Parenthesized
-        {
-            self.EmitExpandedSingleChildContainer(Node, InnerCtx);
-            return ;
-        }
+        { self.EmitExpandedSingleChildContainer(Node, InnerCtx); return ; }
 
         if matches!(Kind, SyntaxKind::Array | SyntaxKind::Dict | SyntaxKind::Params | SyntaxKind::Destructuring | SyntaxKind::Args)
         {
@@ -1606,7 +1461,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
     }
 
-    fn EmitExpandedSingleChildContainer(& mut self, Node: & SyntaxNode, InnerCtx: Emit_Context)
+    fn EmitExpandedSingleChildContainer( & mut self, Node: & SyntaxNode, InnerCtx: Emit_Context)
     {
         let Children = Node.children().as_slice();
         let mut BlankLinesPending = 0usize;
@@ -1628,11 +1483,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     if self.Line_Has_Content
                     { self.EmitSpaceInCode(); }
                     else
-                    {
-                        if BlankLinesPending > 0
-                        { self.EmitCodeBlankLine(); BlankLinesPending = 0; }
-                        self.EmitIndent(InnerCtx.Indent_Level);
-                    }
+                    { if BlankLinesPending > 0 { self.EmitCodeBlankLine(); BlankLinesPending = 0; } self.EmitIndent(InnerCtx.Indent_Level); }
                     self.EmitRaw(Child.leaf_text());
                     self.WriteCodeNewline();
                 }
@@ -1661,14 +1512,14 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
     }
 
-    fn EmitExpandedCommaList(& mut self, Node: & SyntaxNode, InnerCtx: Emit_Context)
+    fn EmitExpandedCommaList( & mut self, Node: & SyntaxNode, InnerCtx: Emit_Context)
     {
         let Kind = Node.kind();
         let Children = Node.children().as_slice();
 
         // Collect all nodes strictly between LeftParen and RightParen
-        let StartIdx = Children.iter().position(| C | C.kind() == SyntaxKind::LeftParen).map_or(0, | P | P + 1);
-        let EndIdx = Children.iter().rposition(| C | C.kind() == SyntaxKind::RightParen).unwrap_or(Children.len());
+        let StartIdx = Children.iter().position( | C | C.kind() == SyntaxKind::LeftParen).map_or(0, | P | P + 1);
+        let EndIdx = Children.iter().rposition( | C | C.kind() == SyntaxKind::RightParen).unwrap_or(Children.len());
         let Slice = & Children[StartIdx..EndIdx];
 
         let mut I = 0;
@@ -1690,7 +1541,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     if Nls >= 2 && FirstEmitted
                     { BlankLinesPending = (Nls - 1).min(self.Config.Max_Blank_Lines); }
                     I += 1;
-                    continue ;
+                    continue;
                 }
                 SyntaxKind::Colon if Kind == SyntaxKind::Dict =>
                 {
@@ -1700,7 +1551,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     self.EmitRaw(":");
                     FirstEmitted = true;
                     I += 1;
-                    continue ;
+                    continue;
                 }
                 SyntaxKind::LineComment =>
                 {
@@ -1716,14 +1567,12 @@ impl <'a> Typst_Cst_Emitter<'a>
                         self.EmitIndent(InnerCtx.Indent_Level);
                     }
                     else
-                    {
-                        self.EmitSpaceInCode();
-                    }
+                    { self.EmitSpaceInCode(); }
                     self.EmitRaw(Child.leaf_text());
                     self.WriteCodeNewline();
                     FirstEmitted = true;
                     I += 1;
-                    continue ;
+                    continue;
                 }
                 SyntaxKind::BlockComment =>
                 {
@@ -1737,19 +1586,17 @@ impl <'a> Typst_Cst_Emitter<'a>
                         self.EmitIndent(InnerCtx.Indent_Level);
                     }
                     else
-                    {
-                        self.EmitSpaceInCode();
-                    }
+                    { self.EmitSpaceInCode(); }
                     self.EmitRaw(Child.leaf_text());
                     FirstEmitted = true;
                     I += 1;
-                    continue ;
+                    continue;
                 }
                 SyntaxKind::Comma =>
                 {
                     // Handled when emitting the preceding item, or emit if orphan
                     I += 1;
-                    continue ;
+                    continue;
                 }
                 _ => {}
             }
@@ -1764,9 +1611,9 @@ impl <'a> Typst_Cst_Emitter<'a>
             let ItemCtx = Emit_Context
             {
                 Allow_Unlabeled_Raw_Doc_Arg: Kind == SyntaxKind::Args
-                    && InnerCtx.Allow_Unlabeled_Raw_Doc_Arg
-                    && matches!(Child.kind(), SyntaxKind::Raw | SyntaxKind::Named),
-                ..InnerCtx
+                && InnerCtx.Allow_Unlabeled_Raw_Doc_Arg
+                && matches!(Child.kind(), SyntaxKind::Raw | SyntaxKind::Named),
+               ..InnerCtx
             };
             self.EmitNode(Child, ItemCtx);
             self.Prev_Line_Indent_Hint = None;
@@ -1781,17 +1628,9 @@ impl <'a> Typst_Cst_Emitter<'a>
                 {
                     SyntaxKind::SpaceNoNewline => { J += 1; }
                     SyntaxKind::BlockComment =>
-                    {
-                        self.EmitSpaceInCode();
-                        self.EmitRaw(Look.leaf_text());
-                        J += 1;
-                    }
+                    { self.EmitSpaceInCode(); self.EmitRaw(Look.leaf_text()); J += 1; }
                     SyntaxKind::Comma =>
-                    {
-                        FoundComma = true;
-                        J += 1;
-                        break ;
-                    }
+                    { FoundComma = true; J += 1; break ; }
                     _ => break,
                 }
             }
@@ -1799,10 +1638,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             // Emit comma cleanly after item (for ImportItems inside ModuleImport parens, comma is valid; for Array/Dict/Args/Params/Destructuring, comma is always valid and idempotent)
             let _ = FoundComma;
             if Kind != SyntaxKind::Parenthesized
-            {
-                self.TrimCodeTrailingSpaceBeforePunct();
-                self.EmitRaw(",");
-            }
+            { self.TrimCodeTrailingSpaceBeforePunct(); self.EmitRaw(","); }
 
             // Check if a trailing same-line LineComment or BlockComment follows on the same line after Comma
             while J < Slice.len()
@@ -1811,18 +1647,9 @@ impl <'a> Typst_Cst_Emitter<'a>
                 {
                     SyntaxKind::SpaceNoNewline => { J += 1; }
                     SyntaxKind::BlockComment =>
-                    {
-                        self.EmitSpaceInCode();
-                        self.EmitRaw(Slice[J].leaf_text());
-                        J += 1;
-                    }
+                    { self.EmitSpaceInCode(); self.EmitRaw(Slice[J].leaf_text()); J += 1; }
                     SyntaxKind::LineComment =>
-                    {
-                        self.EmitSpaceInCode();
-                        self.EmitRaw(Slice[J].leaf_text());
-                        J += 1;
-                        break ;
-                    }
+                    { self.EmitSpaceInCode(); self.EmitRaw(Slice[J].leaf_text()); J += 1; break ; }
                     _ => break,
                 }
             }
@@ -1833,7 +1660,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
     }
 
-    fn EmitCodeSequenceMonolith(& mut self, CodeNode: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitCodeSequenceMonolith( & mut self, CodeNode: & SyntaxNode, Ctx: Emit_Context)
     {
         let Children = CodeNode.children().as_slice();
         let StmtCtx = Emit_Context
@@ -1861,10 +1688,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             {
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::LineComment =>
-                {
-                    self.Monolith_Aborted = true;
-                    return ;
-                }
+                { self.Monolith_Aborted = true; return ; }
                 SyntaxKind::BlockComment =>
                 {
                     if NeedSemiBeforeNextExpr
@@ -1875,9 +1699,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                         EndedWithSemicolon = true;
                     }
                     else if EmittedExprCount > 0 || self.Line_Has_Content
-                    {
-                        self.EmitSpaceInCode();
-                    }
+                    { self.EmitSpaceInCode(); }
                     self.EmitRaw(Child.leaf_text());
                     self.EmitSpaceInCode();
                 }
@@ -1894,14 +1716,9 @@ impl <'a> Typst_Cst_Emitter<'a>
                 _ =>
                 {
                     if NeedSemiBeforeNextExpr
-                    {
-                        self.TrimCodeTrailingSpaceBeforePunct();
-                        self.EmitRaw("; ");
-                    }
+                    { self.TrimCodeTrailingSpaceBeforePunct(); self.EmitRaw("; "); }
                     else if EndedWithSemicolon
-                    {
-                        self.EmitSpaceInCode();
-                    }
+                    { self.EmitSpaceInCode(); }
                     self.EmitNode(Child, StmtCtx);
                     EmittedExprCount += 1;
                     NeedSemiBeforeNextExpr = true;
@@ -1911,13 +1728,10 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
     }
 
-    fn EmitCodeSequence(& mut self, CodeNode: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitCodeSequence( & mut self, CodeNode: & SyntaxNode, Ctx: Emit_Context)
     {
         if Ctx.Monolith_Only
-        {
-            self.EmitCodeSequenceMonolith(CodeNode, Ctx);
-            return ;
-        }
+        { self.EmitCodeSequenceMonolith(CodeNode, Ctx); return ; }
 
         let Children = CodeNode.children().as_slice();
         let mut I = 0;
@@ -1954,7 +1768,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     if Nls >= 2 && FirstEmitted
                     { BlankLinesPending = (Nls - 1).min(self.Config.Max_Blank_Lines); }
                     I += 1;
-                    continue ;
+                    continue;
                 }
                 SyntaxKind::Semicolon =>
                 {
@@ -1962,7 +1776,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     self.TrimCodeTrailingSpaceBeforePunct();
                     self.EmitRaw(";");
                     I += 1;
-                    continue ;
+                    continue;
                 }
                 SyntaxKind::LineComment =>
                 {
@@ -1977,14 +1791,12 @@ impl <'a> Typst_Cst_Emitter<'a>
                         self.EmitIndent(Ctx.Indent_Level);
                     }
                     else
-                    {
-                        self.EmitSpaceInCode();
-                    }
+                    { self.EmitSpaceInCode(); }
                     self.EmitRaw(Child.leaf_text());
                     self.WriteCodeNewline();
                     FirstEmitted = true;
                     I += 1;
-                    continue ;
+                    continue;
                 }
                 SyntaxKind::BlockComment =>
                 {
@@ -1998,13 +1810,11 @@ impl <'a> Typst_Cst_Emitter<'a>
                         self.EmitIndent(Ctx.Indent_Level);
                     }
                     else
-                    {
-                        self.EmitSpaceInCode();
-                    }
+                    { self.EmitSpaceInCode(); }
                     self.EmitRaw(Child.leaf_text());
                     FirstEmitted = true;
                     I += 1;
-                    continue ;
+                    continue;
                 }
                 _ => {}
             }
@@ -2030,22 +1840,12 @@ impl <'a> Typst_Cst_Emitter<'a>
                     {
                         self.TrimCodeTrailingSpaceBeforePunct();
                         self.EmitRaw(";");
-                        SawSemicolon = true;
                         J += 1;
                     }
                     SyntaxKind::BlockComment =>
-                    {
-                        self.EmitSpaceInCode();
-                        self.EmitRaw(Children[J].leaf_text());
-                        J += 1;
-                    }
+                    { self.EmitSpaceInCode(); self.EmitRaw(Children[J].leaf_text()); J += 1; }
                     SyntaxKind::LineComment =>
-                    {
-                        self.EmitSpaceInCode();
-                        self.EmitRaw(Children[J].leaf_text());
-                        J += 1;
-                        break ;
-                    }
+                    { self.EmitSpaceInCode(); self.EmitRaw(Children[J].leaf_text()); J += 1; break ; }
                     _ => break,
                 }
             }
@@ -2065,10 +1865,10 @@ impl <'a> Typst_Cst_Emitter<'a>
     // SPECIFIC CODE COMPOSITE HANDLERS
     // ========================================================================
 
-    fn EmitArgs(& mut self, Node: & SyntaxNode, Ctx: Emit_Context, DetachableParen: bool)
+    fn EmitArgs( & mut self, Node: & SyntaxNode, Ctx: Emit_Context, DetachableParen: bool)
     {
         let Children = Node.children().as_slice();
-        let HasParen = Children.iter().any(| C | C.kind() == SyntaxKind::LeftParen);
+        let HasParen = Children.iter().any( | C | C.kind() == SyntaxKind::LeftParen);
 
         if HasParen
         {
@@ -2078,16 +1878,16 @@ impl <'a> Typst_Cst_Emitter<'a>
 
         // Emit any trailing ContentBlock arguments `[...]`
         let ContentStart = if HasParen
-        { Children.iter().rposition(| C | C.kind() == SyntaxKind::RightParen).map_or(0, | P | P + 1) }
+        { Children.iter().rposition( | C | C.kind() == SyntaxKind::RightParen).map_or(0, | P | P + 1) }
         else
         { 0 };
 
         // Inside `Contextual`, `ShowRule` transforms, and arrow `Closure` bodies, `typst-syntax` evaluates the
         // body as an interior expr (`StopParBreak` without advancing `stmt_node_start`), so trailing `[...]`
         // cannot detach onto a newline (`at_bracket` / `allow_newline_bracket` reject `\n[`).
-        let AllowContentBreak = (! Ctx.Atomic || Ctx.Hash_At_Line_Start)
-            && (Ctx.Inside_Parens || Ctx.At_Stmt_Start)
-            && ! Ctx.In_Interior_Expr;
+        let AllowContentBreak = ( ! Ctx.Atomic || Ctx.Hash_At_Line_Start)
+        && (Ctx.Inside_Parens || Ctx.At_Stmt_Start)
+        && ! Ctx.In_Interior_Expr;
 
         for Child in & Children[ContentStart..]
         {
@@ -2095,64 +1895,44 @@ impl <'a> Typst_Cst_Emitter<'a>
             {
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 SyntaxKind::ContentBlock =>
                 {
                     if Ctx.Monolith_Only
-                    {
-                        self.EmitContentBlock(Child, Ctx);
-                    }
+                    { self.EmitContentBlock(Child, Ctx); }
                     else if IsDetachableMultilineContentBlock(Child) && AllowContentBreak
                     {
                         self.EnsureCodeNewline();
-                        self.EmitContentBlock(Child, Emit_Context { Atomic: false, Allow_Unlabeled_Raw_Doc_Arg: false, ..Ctx });
+                        self.EmitContentBlock(Child, Emit_Context { Atomic: false, Allow_Unlabeled_Raw_Doc_Arg: false,..Ctx });
                     }
                     else
-                    {
-                        self.EmitContentBlock(Child, Emit_Context { Atomic: false, Allow_Unlabeled_Raw_Doc_Arg: false, ..Ctx });
-                    }
+                    { self.EmitContentBlock(Child, Emit_Context { Atomic: false, Allow_Unlabeled_Raw_Doc_Arg: false,..Ctx }); }
                 }
-                _ => self.EmitNode(Child, Emit_Context { Allow_Unlabeled_Raw_Doc_Arg: false, ..Ctx }),
+                _ => self.EmitNode(Child, Emit_Context { Allow_Unlabeled_Raw_Doc_Arg: false,..Ctx }),
             }
         }
     }
 
-    fn EmitFuncCall(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitFuncCall( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let Children = Node.children().as_slice();
         let Some(Callee) = Children.first()
         else
         { return ; };
 
-        let DetachableCall = (! Ctx.Atomic || Ctx.Hash_At_Line_Start)
-            && (Ctx.Inside_Parens || Ctx.At_Stmt_Start)
-            && Callee.kind() != SyntaxKind::FuncCall;
+        let DetachableCall = ( ! Ctx.Atomic || Ctx.Hash_At_Line_Start)
+        && (Ctx.Inside_Parens || Ctx.At_Stmt_Start)
+        && Callee.kind() != SyntaxKind::FuncCall;
 
         let CalleeCtx = Emit_Context
-        {
-            At_Stmt_Start: Ctx.At_Stmt_Start,
-            Allow_Unlabeled_Raw_Doc_Arg: false,
-            ..Ctx
-        };
+        { At_Stmt_Start: Ctx.At_Stmt_Start, Allow_Unlabeled_Raw_Doc_Arg: false,..Ctx };
 
         let CalleeBrokeToDotIndent = if Callee.kind() == SyntaxKind::FieldAccess
-        {
-            self.EmitFieldAccessInner(Callee, CalleeCtx)
-        }
+        { self.EmitFieldAccessInner(Callee, CalleeCtx) }
         else
-        {
-            self.EmitNode(Callee, CalleeCtx);
-            false
-        };
+        { self.EmitNode(Callee, CalleeCtx); false };
         let ArgsIndent = if CalleeBrokeToDotIndent { Ctx.Indent_Level + 1 } else { Ctx.Indent_Level };
         let AllowUnlabeledArgs = IsTypstDocExampleCallee(Node);
 
@@ -2170,16 +1950,13 @@ impl <'a> Typst_Cst_Emitter<'a>
                     HadLineCommentBeforeArgs = true;
                 }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 SyntaxKind::Args =>
                 {
                     let EffectiveDetachable = if HadLineCommentBeforeArgs
                     {
                         // If a line comment preceded Args, we MUST be allowed to detach, or it couldn't have parsed unless detachable!
-                        DetachableCall || (Child.children().any(| C | C.kind() == SyntaxKind::LeftParen))
+                        DetachableCall || (Child.children().any( | C | C.kind() == SyntaxKind::LeftParen))
                     }
                     else
                     { DetachableCall };
@@ -2188,26 +1965,19 @@ impl <'a> Typst_Cst_Emitter<'a>
                     (
                         Child,
                         Emit_Context
-                        {
-                            Indent_Level: ArgsIndent,
-                            In_Method_Chain: false,
-                            Allow_Unlabeled_Raw_Doc_Arg: AllowUnlabeledArgs,
-                            ..Ctx
-                        },
+                        { Indent_Level: ArgsIndent, In_Method_Chain: false, Allow_Unlabeled_Raw_Doc_Arg: AllowUnlabeledArgs,..Ctx },
                         EffectiveDetachable,
                     );
                 }
-                _ => self.EmitNode(Child, Emit_Context { Allow_Unlabeled_Raw_Doc_Arg: false, ..Ctx }),
+                _ => self.EmitNode(Child, Emit_Context { Allow_Unlabeled_Raw_Doc_Arg: false,..Ctx }),
             }
         }
     }
 
-    fn EmitFieldAccess(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
-    {
-        self.EmitFieldAccessInner(Node, Ctx);
-    }
+    fn EmitFieldAccess( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    { self.EmitFieldAccessInner(Node, Ctx); }
 
-    fn EmitFieldAccessInner(& mut self, Node: & SyntaxNode, Ctx: Emit_Context) -> bool
+    fn EmitFieldAccessInner( & mut self, Node: & SyntaxNode, Ctx: Emit_Context) -> bool
     {
         let Children = Node.children().as_slice();
         let Some(Target) = Children.first()
@@ -2216,18 +1986,15 @@ impl <'a> Typst_Cst_Emitter<'a>
 
         // Determine if this FieldAccess broke onto a new line before Dot in original source
         let HadNewlineBeforeDot = Children
-            .iter()
-            .take_while(| C | C.kind() != SyntaxKind::Dot)
-            .any(| C | matches!(C.kind(), SyntaxKind::SpaceWithNewline | SyntaxKind::LineComment));
+       .iter()
+       .take_while( | C | C.kind() != SyntaxKind::Dot)
+       .any( | C | matches ! (C.kind(), SyntaxKind::SpaceWithNewline | SyntaxKind::LineComment));
 
         let TargetAlreadyBreaks = Target.kind() == SyntaxKind::FuncCall && Target.full_text().contains('\n');
-        let BreakBeforeDot = ! Ctx.Atomic && ! Ctx.Monolith_Only && ! (Ctx.In_Control_Header && ! Ctx.Inside_Parens) && (HadNewlineBeforeDot || TargetAlreadyBreaks);
+        let BreakBeforeDot = ! Ctx.Atomic && ! Ctx.Monolith_Only && !(Ctx.In_Control_Header && ! Ctx.Inside_Parens) && (HadNewlineBeforeDot || TargetAlreadyBreaks);
 
         let TargetCtx = Emit_Context
-        {
-            In_Method_Chain: BreakBeforeDot || Ctx.In_Method_Chain,
-            ..Ctx
-        };
+        { In_Method_Chain: BreakBeforeDot || Ctx.In_Method_Chain,..Ctx };
         self.EmitNode(Target, TargetCtx);
 
         let DotIndent = Ctx.Indent_Level + 1;
@@ -2248,34 +2015,24 @@ impl <'a> Typst_Cst_Emitter<'a>
                 SyntaxKind::BlockComment =>
                 {
                     if BreakBeforeDot && ! EmittedDotNewline
-                    {
-                        self.EnsureCodeNewline();
-                        self.EmitIndent(DotIndent);
-                        EmittedDotNewline = true;
-                    }
+                    { self.EnsureCodeNewline(); self.EmitIndent(DotIndent); EmittedDotNewline = true; }
                     self.EmitRaw(Child.leaf_text());
                 }
                 SyntaxKind::Dot =>
                 {
                     if BreakBeforeDot
-                    {
-                        if ! EmittedDotNewline
-                        { self.EnsureCodeNewline(); }
-                        self.EmitIndent(DotIndent);
-                    }
+                    { if ! EmittedDotNewline { self.EnsureCodeNewline(); } self.EmitIndent(DotIndent); }
                     self.EmitRaw(".");
                 }
                 SyntaxKind::Ident =>
-                {
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitRaw(Child.leaf_text()); }
                 _ => self.EmitNode(Child, Ctx),
             }
         }
         BreakBeforeDot
     }
 
-    fn EmitNamed(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitNamed( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let Children = Node.children().as_slice();
         let mut SeenColon = false;
@@ -2285,55 +2042,31 @@ impl <'a> Typst_Cst_Emitter<'a>
             {
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::Colon =>
-                {
-                    self.EmitRaw(":");
-                    SeenColon = true;
-                }
+                { self.EmitRaw(":"); SeenColon = true; }
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 _ if ! SeenColon =>
-                {
-                    self.EmitNode(Child, Ctx);
-                }
+                { self.EmitNode(Child, Ctx); }
                 _ =>
-                {
-                    self.EmitNamedOrKeyedValue(Child, Ctx);
-                }
+                { self.EmitNamedOrKeyedValue(Child, Ctx); }
             }
         }
     }
 
-    fn EmitKeyed(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
-    {
-        self.EmitNamed(Node, Ctx);
-    }
+    fn EmitKeyed( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    { self.EmitNamed(Node, Ctx); }
 
-    fn EmitNamedOrKeyedValue(& mut self, Val: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitNamedOrKeyedValue( & mut self, Val: & SyntaxNode, Ctx: Emit_Context)
     {
         if Ctx.Monolith_Only
-        {
-            self.EmitSpaceInCode();
-            self.EmitNode(Val, Ctx);
-            return ;
-        }
+        { self.EmitSpaceInCode(); self.EmitNode(Val, Ctx); return ; }
 
         let CurrentStart = self.EffectiveStartCol(Ctx.Indent_Level);
         let Remaining = self.Config.Canvas_Width.saturating_sub(CurrentStart + 1);
         if let Some(Mono) = self.TryRenderMonolith(Val, SyntaxMode::Code, Remaining)
-        {
-            self.EmitSpaceInCode();
-            self.EmitRaw( & Mono);
-            return ;
-        }
+        { self.EmitSpaceInCode(); self.EmitRaw( & Mono); return ; }
 
         // Value is multiline!
         // Inside Named/Keyed (`Args`/`Dict`/`Params`/`Destructuring`), `nl_mode` is `AtNewline::Continue`.
@@ -2347,16 +2080,16 @@ impl <'a> Typst_Cst_Emitter<'a>
         || (Val.kind() == SyntaxKind::ContentBlock && IsDetachableMultilineContentBlock(Val))
         {
             self.EnsureCodeNewline();
-            self.EmitNode(Val, Emit_Context { Atomic: false, At_Stmt_Start: true, Allow_Unlabeled_Raw_Doc_Arg: false, ..Ctx });
+            self.EmitNode(Val, Emit_Context { Atomic: false, At_Stmt_Start: true, Allow_Unlabeled_Raw_Doc_Arg: false,..Ctx });
         }
         else
         {
             self.EmitSpaceInCode();
-            self.EmitNode(Val, Emit_Context { Atomic: false, At_Stmt_Start: false, Allow_Unlabeled_Raw_Doc_Arg: ValAllowUnlabeled, ..Ctx });
+            self.EmitNode(Val, Emit_Context { Atomic: false, At_Stmt_Start: false, Allow_Unlabeled_Raw_Doc_Arg: ValAllowUnlabeled,..Ctx });
         }
     }
 
-    fn EmitSpread(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitSpread( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         for Child in Node.children()
         {
@@ -2369,7 +2102,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
     }
 
-    fn EmitUnary(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitUnary( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let mut NeedSpaceAfterOp = false;
         for Child in Node.children()
@@ -2378,48 +2111,33 @@ impl <'a> Typst_Cst_Emitter<'a>
             {
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::Not =>
-                {
-                    self.EmitCodeRaw("not", Ctx.Indent_Level);
-                    NeedSpaceAfterOp = true;
-                }
+                { self.EmitCodeRaw("not", Ctx.Indent_Level); NeedSpaceAfterOp = true; }
                 SyntaxKind::Plus | SyntaxKind::Minus =>
-                {
-                    self.EmitCodeRaw(Child.leaf_text(), Ctx.Indent_Level);
-                    NeedSpaceAfterOp = false;
-                }
+                { self.EmitCodeRaw(Child.leaf_text(), Ctx.Indent_Level); NeedSpaceAfterOp = false; }
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 _ =>
                 {
                     if NeedSpaceAfterOp || (Child.kind() == SyntaxKind::Unary && self.Output.ends_with('-'))
                     { self.EmitSpaceInCode(); }
-                    self.EmitNode(Child, Emit_Context { At_Stmt_Start: false, ..Ctx });
+                    self.EmitNode(Child, Emit_Context { At_Stmt_Start: false,..Ctx });
                 }
             }
         }
     }
 
-    fn EmitBinary(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitBinary( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let Children = Node.children().as_slice();
         let IsAssign = Children.iter().any
-        (
-            | C | matches!(C.kind(), SyntaxKind::Eq | SyntaxKind::PlusEq | SyntaxKind::HyphEq | SyntaxKind::StarEq | SyntaxKind::SlashEq)
-        );
+        ( | C | matches ! (C.kind(), SyntaxKind::Eq | SyntaxKind::PlusEq | SyntaxKind::HyphEq | SyntaxKind::StarEq | SyntaxKind::SlashEq));
 
-        let NonTrivia: Vec<& SyntaxNode> = Children
-            .iter()
-            .filter(| C | ! matches!(C.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline))
-            .collect();
+        let NonTrivia: Vec< & SyntaxNode> = Children
+       .iter()
+       .filter( | C | ! matches ! (C.kind(), SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline))
+       .collect();
 
         if NonTrivia.is_empty()
         { return ; }
@@ -2436,45 +2154,26 @@ impl <'a> Typst_Cst_Emitter<'a>
                 {
                     // Inside parens (`Inside_Parens`), preserve multiline binary breaks if present before/after operator!
                     if Ctx.Inside_Parens && ! Ctx.Monolith_Only && ! IsAssign
-                    {
-                        self.WriteCodeNewline();
-                        self.EmitIndent(Ctx.Indent_Level + 1);
-                    }
+                    { self.WriteCodeNewline(); self.EmitIndent(Ctx.Indent_Level + 1); }
                 }
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 SyntaxKind::Not =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw("not");
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw("not"); }
                 SyntaxKind::Plus | SyntaxKind::Minus | SyntaxKind::Star | SyntaxKind::Slash
                 | SyntaxKind::And | SyntaxKind::Or | SyntaxKind::EqEq | SyntaxKind::ExclEq
                 | SyntaxKind::Lt | SyntaxKind::LtEq | SyntaxKind::Gt | SyntaxKind::GtEq
                 | SyntaxKind::Eq | SyntaxKind::In | SyntaxKind::PlusEq | SyntaxKind::HyphEq
                 | SyntaxKind::StarEq | SyntaxKind::SlashEq =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    SeenOp = true;
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); SeenOp = true; }
                 _ =>
                 {
                     if SeenOp
                     { self.EmitSpaceInCode(); }
                     let SubCtx = if SeenOp
-                    {
-                        Emit_Context { At_Stmt_Start: false, Atomic: false, ..Ctx }
-                    }
+                    { Emit_Context { At_Stmt_Start: false, Atomic: false,..Ctx } }
                     else
                     { Ctx };
                     self.EmitNode(Child, SubCtx);
@@ -2484,11 +2183,11 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
     }
 
-    fn EmitClosure(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitClosure( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let Children = Node.children().as_slice();
-        let HasArrow = Children.iter().any(| C | C.kind() == SyntaxKind::Arrow);
-        let HasEq = Children.iter().any(| C | C.kind() == SyntaxKind::Eq);
+        let HasArrow = Children.iter().any( | C | C.kind() == SyntaxKind::Arrow);
+        let HasEq = Children.iter().any( | C | C.kind() == SyntaxKind::Eq);
 
         let mut SeenSep = false;
         for Child in Children
@@ -2503,43 +2202,18 @@ impl <'a> Typst_Cst_Emitter<'a>
                 }
                 SyntaxKind::Params if ! SeenSep =>
                 {
-                    self.EmitCodeContainer(Child, Emit_Context { Atomic: false, At_Stmt_Start: true, ..Ctx }, true);
+                    self.EmitCodeContainer(Child, Emit_Context { Atomic: false, At_Stmt_Start: true,..Ctx }, true);
                 }
                 SyntaxKind::Arrow =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw("=>");
-                    SeenSep = true;
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw("=>"); SeenSep = true; }
                 SyntaxKind::Eq =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw("=");
-                    SeenSep = true;
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw("="); SeenSep = true; }
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 _ if SeenSep =>
-                {
-                    if HasArrow
-                    {
-                        self.EmitInteriorExprBody(Child, Ctx);
-                    }
-                    else
-                    {
-                        let IsInLetClosure = HasEq;
-                        self.EmitRhsBody(Child, Ctx, IsInLetClosure);
-                    }
-                }
+                { if HasArrow { self.EmitInteriorExprBody(Child, Ctx); } else { let IsInLetClosure = HasEq; self.EmitRhsBody(Child, Ctx, IsInLetClosure); } }
                 _ if Child.kind() == SyntaxKind::CodeBlock =>
                 {
                     // Parameter block syntax without `=` (`let f(x) { ... }`)
@@ -2550,7 +2224,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
     }
 
-    fn EmitLetBinding(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitLetBinding( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let Children = Node.children().as_slice();
         let mut SeenEq = false;
@@ -2562,47 +2236,28 @@ impl <'a> Typst_Cst_Emitter<'a>
             {
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::Let =>
-                {
-                    self.EmitCodeRaw("let", Ctx.Indent_Level);
-                }
+                { self.EmitCodeRaw("let", Ctx.Indent_Level); }
                 SyntaxKind::Closure =>
                 {
                     self.EmitSpaceInCode();
                     IsClosure = true;
-                    self.EmitClosure(Child, Emit_Context { Atomic: false, ..Ctx });
+                    self.EmitClosure(Child, Emit_Context { Atomic: false,..Ctx });
                 }
                 SyntaxKind::Eq =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw("=");
-                    SeenEq = true;
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw("="); SeenEq = true; }
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 _ if SeenEq =>
-                {
-                    self.EmitRhsBody(Child, Ctx, true);
-                }
+                { self.EmitRhsBody(Child, Ctx, true); }
                 _ =>
-                {
-                    if ! IsClosure
-                    { self.EmitSpaceInCode(); }
-                    self.EmitNode(Child, Emit_Context { Atomic: false, ..Ctx });
-                }
+                { if ! IsClosure { self.EmitSpaceInCode(); } self.EmitNode(Child, Emit_Context { Atomic: false,..Ctx }); }
             }
         }
     }
 
-    fn EmitDestructAssignment(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitDestructAssignment( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let mut SeenEq = false;
         for Child in Node.children()
@@ -2611,50 +2266,33 @@ impl <'a> Typst_Cst_Emitter<'a>
             {
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::Eq =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw("=");
-                    SeenEq = true;
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw("="); SeenEq = true; }
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 _ if SeenEq =>
-                {
-                    self.EmitRhsBody(Child, Ctx, false);
-                }
-                _ => self.EmitNode(Child, Emit_Context { Atomic: false, ..Ctx }),
+                { self.EmitRhsBody(Child, Ctx, false); }
+                _ => self.EmitNode(Child, Emit_Context { Atomic: false,..Ctx }),
             }
         }
     }
 
     /// Emits a RHS body after `=`, `=>`, or `:` (`LetBinding`, `Closure`, `DestructAssignment`, `ShowRule`, `Contextual`).
     /// `CanResetStmtStart` is true ONLY for `LetBinding` (where `rhs_on_newline` resets `stmt_node_start`).
-    fn EmitRhsBody(& mut self, Body: & SyntaxNode, Ctx: Emit_Context, CanResetStmtStart: bool)
+    fn EmitRhsBody( & mut self, Body: & SyntaxNode, Ctx: Emit_Context, CanResetStmtStart: bool)
     {
         if Ctx.Monolith_Only
         {
             self.EmitSpaceInCode();
-            self.EmitNode(Body, Emit_Context { Atomic: false, At_Stmt_Start: CanResetStmtStart, ..Ctx });
+            self.EmitNode(Body, Emit_Context { Atomic: false, At_Stmt_Start: CanResetStmtStart,..Ctx });
             return ;
         }
 
         let CurrentStart = self.EffectiveStartCol(Ctx.Indent_Level);
         let Remaining = self.Config.Canvas_Width.saturating_sub(CurrentStart + 1);
         if let Some(Mono) = self.TryRenderMonolith(Body, SyntaxMode::Code, Remaining)
-        {
-            self.EmitSpaceInCode();
-            self.EmitRaw( & Mono);
-            return ;
-        }
+        { self.EmitSpaceInCode(); self.EmitRaw( & Mono); return ; }
 
         let IsDirectContainer = matches!
         (
@@ -2671,7 +2309,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         if IsDirectContainer
         {
             self.EnsureCodeNewline();
-            self.EmitNode(Body, Emit_Context { Atomic: false, At_Stmt_Start: true, ..Ctx });
+            self.EmitNode(Body, Emit_Context { Atomic: false, At_Stmt_Start: true,..Ctx });
             return ;
         }
 
@@ -2700,40 +2338,32 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
 
         self.EmitSpaceInCode();
-        self.EmitNode(Body, Emit_Context { Atomic: Ctx.Atomic && ! Ctx.Hash_At_Line_Start, At_Stmt_Start: false, ..Ctx });
+        self.EmitNode(Body, Emit_Context { Atomic: Ctx.Atomic && ! Ctx.Hash_At_Line_Start, At_Stmt_Start: false,..Ctx });
     }
 
     /// Emits the body expression inside `Contextual`, `ShowRule` transforms, or arrow `Closure` bodies
     /// (`is_interior_expr == true` under `StopParBreak`), allowing multiline `FuncCall` parens to detach cleanly
     /// while preserving `In_Interior_Expr: true`.
-    fn EmitInteriorExprBody(& mut self, Body: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitInteriorExprBody( & mut self, Body: & SyntaxNode, Ctx: Emit_Context)
     {
-        let InteriorCtx = Emit_Context { In_Interior_Expr: true, ..Ctx };
+        let InteriorCtx = Emit_Context { In_Interior_Expr: true,..Ctx };
         if Body.kind() == SyntaxKind::FuncCall
-            && (! Ctx.Atomic || Ctx.Hash_At_Line_Start)
-            && ! Ctx.In_Control_Header
-            && ! Ctx.Monolith_Only
+        && ( ! Ctx.Atomic || Ctx.Hash_At_Line_Start)
+        && ! Ctx.In_Control_Header
+        && ! Ctx.Monolith_Only
         {
             let CurrentStart = self.EffectiveStartCol(Ctx.Indent_Level);
             let Remaining = self.Config.Canvas_Width.saturating_sub(CurrentStart + 1);
             if let Some(Mono) = self.TryRenderMonolith(Body, SyntaxMode::Code, Remaining)
-            {
-                self.EmitSpaceInCode();
-                self.EmitRaw( & Mono);
-            }
+            { self.EmitSpaceInCode(); self.EmitRaw( & Mono); }
             else
-            {
-                self.EmitSpaceInCode();
-                self.EmitNode(Body, Emit_Context { Atomic: false, At_Stmt_Start: true, ..InteriorCtx });
-            }
+            { self.EmitSpaceInCode(); self.EmitNode(Body, Emit_Context { Atomic: false, At_Stmt_Start: true,..InteriorCtx }); }
         }
         else
-        {
-            self.EmitRhsBody(Body, InteriorCtx, false);
-        }
+        { self.EmitRhsBody(Body, InteriorCtx, false); }
     }
 
-    fn EmitSetRule(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitSetRule( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let mut SeenIf = false;
         for Child in Node.children()
@@ -2743,41 +2373,27 @@ impl <'a> Typst_Cst_Emitter<'a>
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::Set => self.EmitCodeRaw("set", Ctx.Indent_Level),
                 SyntaxKind::If =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw("if");
-                    SeenIf = true;
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw("if"); SeenIf = true; }
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 SyntaxKind::Ident | SyntaxKind::FieldAccess if ! SeenIf =>
                 {
                     self.EmitSpaceInCode();
-                    self.EmitNode(Child, Emit_Context { Atomic: true, ..Ctx });
+                    self.EmitNode(Child, Emit_Context { Atomic: true,..Ctx });
                 }
                 SyntaxKind::Args =>
                 {
-                    self.EmitArgs(Child, Emit_Context { Atomic: false, At_Stmt_Start: true, Allow_Unlabeled_Raw_Doc_Arg: false, ..Ctx }, true);
+                    self.EmitArgs(Child, Emit_Context { Atomic: false, At_Stmt_Start: true, Allow_Unlabeled_Raw_Doc_Arg: false,..Ctx }, true);
                 }
                 _ =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false, ..Ctx });
-                }
+                { self.EmitSpaceInCode(); self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false,..Ctx }); }
             }
         }
     }
 
-    fn EmitShowRule(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitShowRule( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let mut SeenColon = false;
         for Child in Node.children()
@@ -2787,36 +2403,23 @@ impl <'a> Typst_Cst_Emitter<'a>
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::Show => self.EmitCodeRaw("show", Ctx.Indent_Level),
                 SyntaxKind::Colon =>
-                {
-                    self.TrimCodeTrailingSpaceBeforePunct();
-                    self.EmitRaw(":");
-                    SeenColon = true;
-                }
+                { self.TrimCodeTrailingSpaceBeforePunct(); self.EmitRaw(":"); SeenColon = true; }
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 _ if ! SeenColon =>
                 {
                     self.EmitSpaceInCode();
-                    self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false, ..Ctx });
+                    self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false,..Ctx });
                 }
                 _ =>
-                {
-                    self.EmitInteriorExprBody(Child, Ctx);
-                }
+                { self.EmitInteriorExprBody(Child, Ctx); }
             }
         }
     }
 
-    fn EmitContextual(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitContextual( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         for Child in Node.children()
         {
@@ -2825,35 +2428,23 @@ impl <'a> Typst_Cst_Emitter<'a>
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::Context => self.EmitCodeRaw("context", Ctx.Indent_Level),
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 _ =>
-                {
-                    self.EmitInteriorExprBody(Child, Ctx);
-                }
+                { self.EmitInteriorExprBody(Child, Ctx); }
             }
         }
     }
 
-    fn EmitConditional(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitConditional( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         if ! Ctx.Monolith_Only
         {
             let CurrentStart = self.EffectiveStartCol(Ctx.Indent_Level);
             let Remaining = self.Config.Canvas_Width.saturating_sub(CurrentStart);
             if let Some(Mono) = self.TryRenderMonolith(Node, SyntaxMode::Code, Remaining)
-            {
-                self.EmitCodeRaw( & Mono, Ctx.Indent_Level);
-                return ;
-            }
+            { self.EmitCodeRaw( & Mono, Ctx.Indent_Level); return ; }
         }
 
         let Children = Node.children().as_slice();
@@ -2865,21 +2456,13 @@ impl <'a> Typst_Cst_Emitter<'a>
             {
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::If if Stage == 0 =>
-                {
-                    self.EmitCodeRaw("if", Ctx.Indent_Level);
-                    Stage = 1;
-                }
+                { self.EmitCodeRaw("if", Ctx.Indent_Level); Stage = 1; }
                 SyntaxKind::Else =>
                 {
                     if Ctx.Monolith_Only
-                    {
-                        self.EmitSpaceInCode();
-                    }
+                    { self.EmitSpaceInCode(); }
                     else
-                    {
-                        self.EnsureCodeNewline();
-                        self.EmitIndent(Ctx.Indent_Level);
-                    }
+                    { self.EnsureCodeNewline(); self.EmitIndent(Ctx.Indent_Level); }
                     self.EmitRaw("else");
                     Stage = 3;
                 }
@@ -2903,60 +2486,48 @@ impl <'a> Typst_Cst_Emitter<'a>
                 _ if Stage == 1 =>
                 {
                     self.EmitSpaceInCode();
-                    self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false, In_Control_Header: true, ..Ctx });
+                    self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false, In_Control_Header: true,..Ctx });
                     Stage = 2;
                 }
                 _ if Stage == 2 =>
-                {
-                    self.EmitBranchBlock(Child, Emit_Context { In_Control_Header: false, ..Ctx });
-                }
+                { self.EmitBranchBlock(Child, Emit_Context { In_Control_Header: false,..Ctx }); }
                 _ =>
                 {
                     // After `else`: either `Conditional` (`else if`) or `CodeBlock`/`ContentBlock`
                     if Child.kind() == SyntaxKind::Conditional
                     {
                         self.EmitSpaceInCode();
-                        self.EmitConditional(Child, Emit_Context { Atomic: false, In_Control_Header: false, ..Ctx });
+                        self.EmitConditional(Child, Emit_Context { Atomic: false, In_Control_Header: false,..Ctx });
                     }
                     else
-                    {
-                        self.EmitBranchBlock(Child, Emit_Context { In_Control_Header: false, ..Ctx });
-                    }
+                    { self.EmitBranchBlock(Child, Emit_Context { In_Control_Header: false,..Ctx }); }
                 }
             }
         }
     }
 
-    fn EmitBranchBlock(& mut self, Block: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitBranchBlock( & mut self, Block: & SyntaxNode, Ctx: Emit_Context)
     {
         if Ctx.Monolith_Only
-        {
-            self.EmitSpaceInCode();
-            self.EmitNode(Block, Ctx);
-            return ;
-        }
+        { self.EmitSpaceInCode(); self.EmitNode(Block, Ctx); return ; }
 
         let CurrentStart = self.EffectiveStartCol(Ctx.Indent_Level);
         let Remaining = self.Config.Canvas_Width.saturating_sub(CurrentStart + 1);
         if let Some(Mono) = self.TryRenderMonolith(Block, SyntaxMode::Code, Remaining)
-        {
-            self.EmitSpaceInCode();
-            self.EmitRaw( & Mono);
-            return ;
-        }
+        { self.EmitSpaceInCode(); self.EmitRaw( & Mono); return ; }
 
         if Block.kind() == SyntaxKind::ContentBlock && ! IsDetachableMultilineContentBlock(Block)
         {
             self.EmitSpaceInCode();
-            self.EmitContentBlock(Block, Emit_Context { Atomic: false, ..Ctx });
+            self.EmitContentBlock(Block, Emit_Context { Atomic: false,..Ctx });
             return ;
         }
 
         self.EnsureCodeNewline();
-        self.EmitNode(Block, Emit_Context { Atomic: false, At_Stmt_Start: true, In_Control_Header: false, ..Ctx });
+        self.EmitNode(Block, Emit_Context { Atomic: false, At_Stmt_Start: true, In_Control_Header: false,..Ctx });
     }
 
-    fn EmitWhileLoop(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitWhileLoop( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let mut SeenCond = false;
         let mut SeenWhile = false;
@@ -2966,36 +2537,24 @@ impl <'a> Typst_Cst_Emitter<'a>
             {
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::While =>
-                {
-                    self.EmitCodeRaw("while", Ctx.Indent_Level);
-                    SeenWhile = true;
-                }
+                { self.EmitCodeRaw("while", Ctx.Indent_Level); SeenWhile = true; }
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 _ if SeenWhile && ! SeenCond =>
                 {
                     self.EmitSpaceInCode();
-                    self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false, In_Control_Header: true, ..Ctx });
+                    self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false, In_Control_Header: true,..Ctx });
                     SeenCond = true;
                 }
                 _ =>
-                {
-                    self.EmitBranchBlock(Child, Emit_Context { In_Control_Header: false, ..Ctx });
-                }
+                { self.EmitBranchBlock(Child, Emit_Context { In_Control_Header: false,..Ctx }); }
             }
         }
     }
 
-    fn EmitForLoop(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitForLoop( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let mut Stage = 0u8;
         // 0: For, 1: Pattern, 2: In, 3: Iterable, 4: Body
@@ -3005,51 +2564,35 @@ impl <'a> Typst_Cst_Emitter<'a>
             {
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::For =>
-                {
-                    self.EmitCodeRaw("for", Ctx.Indent_Level);
-                    Stage = 1;
-                }
+                { self.EmitCodeRaw("for", Ctx.Indent_Level); Stage = 1; }
                 SyntaxKind::In =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw("in");
-                    Stage = 3;
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw("in"); Stage = 3; }
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 _ if Stage == 1 =>
                 {
                     self.EmitSpaceInCode();
-                    self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false, In_Control_Header: true, ..Ctx });
+                    self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false, In_Control_Header: true,..Ctx });
                     Stage = 2;
                 }
                 _ if Stage == 3 =>
                 {
                     self.EmitSpaceInCode();
-                    self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false, In_Control_Header: true, ..Ctx });
+                    self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false, In_Control_Header: true,..Ctx });
                     Stage = 4;
                 }
                 _ =>
-                {
-                    self.EmitBranchBlock(Child, Emit_Context { In_Control_Header: false, ..Ctx });
-                }
+                { self.EmitBranchBlock(Child, Emit_Context { In_Control_Header: false,..Ctx }); }
             }
         }
     }
 
-    fn EmitModuleImport(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitModuleImport( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         let Children = Node.children().as_slice();
-        let HasParen = Children.iter().any(| C | C.kind() == SyntaxKind::LeftParen);
+        let HasParen = Children.iter().any( | C | C.kind() == SyntaxKind::LeftParen);
 
         let mut I = 0;
         let mut SeenColon = false;
@@ -3060,71 +2603,38 @@ impl <'a> Typst_Cst_Emitter<'a>
             {
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => { I += 1; }
                 SyntaxKind::Import =>
-                {
-                    self.EmitCodeRaw("import", Ctx.Indent_Level);
-                    I += 1;
-                }
+                { self.EmitCodeRaw("import", Ctx.Indent_Level); I += 1; }
                 SyntaxKind::As =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw("as");
-                    I += 1;
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw("as"); I += 1; }
                 SyntaxKind::Colon =>
-                {
-                    self.TrimCodeTrailingSpaceBeforePunct();
-                    self.EmitRaw(":");
-                    SeenColon = true;
-                    I += 1;
-                }
+                { self.TrimCodeTrailingSpaceBeforePunct(); self.EmitRaw(":"); SeenColon = true; I += 1; }
                 SyntaxKind::Star if SeenColon =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw("*");
-                    I += 1;
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw("*"); I += 1; }
                 SyntaxKind::LeftParen if SeenColon && HasParen =>
                 {
                     // Format parenthesized `(ImportItems)` as LAFS Paren container
-                    let EndIdx = Children.iter().rposition(| C | C.kind() == SyntaxKind::RightParen).unwrap_or(Children.len() - 1);
-                    let ParenSlice = & Children[I..= EndIdx];
+                    let EndIdx = Children.iter().rposition( | C | C.kind() == SyntaxKind::RightParen).unwrap_or(Children.len() - 1);
+                    let ParenSlice = & Children[I..=EndIdx];
                     self.EmitModuleImportParenGroup(ParenSlice, Ctx);
                     I = EndIdx + 1;
                 }
                 SyntaxKind::ImportItems =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitImportItems(Child, Ctx, false);
-                    I += 1;
-                }
+                { self.EmitSpaceInCode(); self.EmitImportItems(Child, Ctx, false); I += 1; }
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                    I += 1;
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); I += 1; }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    I += 1;
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); I += 1; }
                 _ =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitNode(Child, Emit_Context { Atomic: false, ..Ctx });
-                    I += 1;
-                }
+                { self.EmitSpaceInCode(); self.EmitNode(Child, Emit_Context { Atomic: false,..Ctx }); I += 1; }
             }
         }
     }
 
-    fn EmitModuleImportParenGroup(& mut self, ParenSlice: & [SyntaxNode], Ctx: Emit_Context)
+    fn EmitModuleImportParenGroup( & mut self, ParenSlice: & [SyntaxNode], Ctx: Emit_Context)
     {
-        let ItemsNode = ParenSlice.iter().find(| C | C.kind() == SyntaxKind::ImportItems);
-        let HasComments = ParenSlice.iter().any(| C | matches!(C.kind(), SyntaxKind::LineComment | SyntaxKind::BlockComment))
-            || ItemsNode.is_some_and(| N | ContainsForcedBreak(N, SyntaxMode::Code));
+        let ItemsNode = ParenSlice.iter().find( | C | C.kind() == SyntaxKind::ImportItems);
+        let HasComments = ParenSlice.iter().any( | C | matches ! (C.kind(), SyntaxKind::LineComment | SyntaxKind::BlockComment))
+        || ItemsNode.is_some_and( | N | ContainsForcedBreak(N, SyntaxMode::Code));
 
         if let Some(Items) = ItemsNode
         {
@@ -3132,7 +2642,7 @@ impl <'a> Typst_Cst_Emitter<'a>
             {
                 let mut Mono = String::from("(");
                 let mut Trial = Typst_Cst_Emitter::New(self.Config);
-                Trial.EmitImportItems(Items, Emit_Context { Monolith_Only: true, ..Ctx }, false);
+                Trial.EmitImportItems(Items, Emit_Context { Monolith_Only: true,..Ctx }, false);
                 Mono.push_str( & Trial.Output);
                 Mono.push(')');
 
@@ -3147,10 +2657,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
 
         if Ctx.Monolith_Only
-        {
-            self.Monolith_Aborted = true;
-            return ;
-        }
+        { self.Monolith_Aborted = true; return ; }
 
         self.EnsureCodeNewline();
         self.EmitIndent(Ctx.Indent_Level);
@@ -3158,11 +2665,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         self.WriteCodeNewline();
 
         let InnerCtx = Emit_Context
-        {
-            Indent_Level: Ctx.Indent_Level + 1,
-            Inside_Parens: true,
-            ..Ctx
-        };
+        { Indent_Level: Ctx.Indent_Level + 1, Inside_Parens: true,..Ctx };
 
         for Child in ParenSlice
         {
@@ -3183,9 +2686,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     self.EmitRaw(Child.leaf_text());
                 }
                 SyntaxKind::ImportItems =>
-                {
-                    self.EmitImportItems(Child, InnerCtx, true);
-                }
+                { self.EmitImportItems(Child, InnerCtx, true); }
                 _ => self.EmitNode(Child, InnerCtx),
             }
         }
@@ -3195,7 +2696,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         self.EmitRaw(")");
     }
 
-    fn EmitImportItems(& mut self, Node: & SyntaxNode, Ctx: Emit_Context, Expanded: bool)
+    fn EmitImportItems( & mut self, Node: & SyntaxNode, Ctx: Emit_Context, Expanded: bool)
     {
         let Children = Node.children().as_slice();
         if ! Expanded
@@ -3207,23 +2708,11 @@ impl <'a> Typst_Cst_Emitter<'a>
                 {
                     SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline | SyntaxKind::Comma => {}
                     SyntaxKind::LineComment =>
-                    {
-                        self.EmitSpaceInCode();
-                        self.EmitRaw(Child.leaf_text());
-                        self.WriteCodeNewline();
-                    }
+                    { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                     SyntaxKind::BlockComment =>
-                    {
-                        self.EmitSpaceInCode();
-                        self.EmitRaw(Child.leaf_text());
-                    }
+                    { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                     _ =>
-                    {
-                        if ! First
-                        { self.EmitRaw(", "); }
-                        self.EmitNode(Child, Ctx);
-                        First = false;
-                    }
+                    { if ! First { self.EmitRaw(", "); } self.EmitNode(Child, Ctx); First = false; }
                 }
             }
             return ;
@@ -3264,18 +2753,9 @@ impl <'a> Typst_Cst_Emitter<'a>
                         {
                             SyntaxKind::SpaceNoNewline | SyntaxKind::Comma => { J += 1; }
                             SyntaxKind::BlockComment =>
-                            {
-                                self.EmitSpaceInCode();
-                                self.EmitRaw(Children[J].leaf_text());
-                                J += 1;
-                            }
+                            { self.EmitSpaceInCode(); self.EmitRaw(Children[J].leaf_text()); J += 1; }
                             SyntaxKind::LineComment =>
-                            {
-                                self.EmitSpaceInCode();
-                                self.EmitRaw(Children[J].leaf_text());
-                                J += 1;
-                                break ;
-                            }
+                            { self.EmitSpaceInCode(); self.EmitRaw(Children[J].leaf_text()); J += 1; break ; }
                             _ => break,
                         }
                     }
@@ -3286,7 +2766,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
     }
 
-    fn EmitImportItemPath(& mut self, Node: & SyntaxNode, _Ctx: Emit_Context)
+    fn EmitImportItemPath( & mut self, Node: & SyntaxNode, _Ctx: Emit_Context)
     {
         for Child in Node.children()
         {
@@ -3300,7 +2780,7 @@ impl <'a> Typst_Cst_Emitter<'a>
         }
     }
 
-    fn EmitRenamedImportItem(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitRenamedImportItem( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         for Child in Node.children()
         {
@@ -3308,22 +2788,16 @@ impl <'a> Typst_Cst_Emitter<'a>
             {
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::As =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw("as");
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw("as"); }
                 SyntaxKind::ImportItemPath => self.EmitImportItemPath(Child, Ctx),
                 SyntaxKind::Ident =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 _ => self.EmitNode(Child, Ctx),
             }
         }
     }
 
-    fn EmitModuleInclude(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitModuleInclude( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         for Child in Node.children()
         {
@@ -3332,26 +2806,16 @@ impl <'a> Typst_Cst_Emitter<'a>
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::Include => self.EmitCodeRaw("include", Ctx.Indent_Level),
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 _ =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitNode(Child, Emit_Context { Atomic: false, ..Ctx });
-                }
+                { self.EmitSpaceInCode(); self.EmitNode(Child, Emit_Context { Atomic: false,..Ctx }); }
             }
         }
     }
 
-    fn EmitFuncReturn(& mut self, Node: & SyntaxNode, Ctx: Emit_Context)
+    fn EmitFuncReturn( & mut self, Node: & SyntaxNode, Ctx: Emit_Context)
     {
         for Child in Node.children()
         {
@@ -3360,21 +2824,11 @@ impl <'a> Typst_Cst_Emitter<'a>
                 SyntaxKind::SpaceNoNewline | SyntaxKind::SpaceWithNewline => {}
                 SyntaxKind::Return => self.EmitCodeRaw("return", Ctx.Indent_Level),
                 SyntaxKind::LineComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                    self.WriteCodeNewline();
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); self.WriteCodeNewline(); }
                 SyntaxKind::BlockComment =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitRaw(Child.leaf_text());
-                }
+                { self.EmitSpaceInCode(); self.EmitRaw(Child.leaf_text()); }
                 _ =>
-                {
-                    self.EmitSpaceInCode();
-                    self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false, ..Ctx });
-                }
+                { self.EmitSpaceInCode(); self.EmitNode(Child, Emit_Context { Atomic: false, At_Stmt_Start: false,..Ctx }); }
             }
         }
     }
@@ -3421,10 +2875,7 @@ fn HasOversizedNestedCodeBlock(Node: & SyntaxNode, MaxStmts: usize) -> bool
     if Node.kind() == SyntaxKind::CodeBlock && CountCodeStatements(Node) > MaxStmts
     { return true; }
     for Child in Node.children()
-    {
-        if HasOversizedNestedCodeBlock(Child, MaxStmts)
-        { return true; }
-    }
+    { if HasOversizedNestedCodeBlock(Child, MaxStmts) { return true; } }
     false
 }
 
@@ -3435,42 +2886,25 @@ fn CountNewlinesInText(Text: & str) -> usize
     for C in Text.chars()
     {
         if C == '\r'
-        {
-            Count += 1;
-            PrevCr = true;
-        }
+        { Count += 1; PrevCr = true; }
         else if C == '\n'
-        {
-            if ! PrevCr
-            { Count += 1; }
-            PrevCr = false;
-        }
+        { if ! PrevCr { Count += 1; } PrevCr = false; }
         else if typst_syntax::is_newline(C)
-        {
-            Count += 1;
-            PrevCr = false;
-        }
+        { Count += 1; PrevCr = false; }
         else
-        {
-            PrevCr = false;
-        }
+        { PrevCr = false; }
     }
     Count
 }
 
 fn ExtractNewlinesOnly(Text: & str) -> String
-{
-    Text.chars().filter(| & C | typst_syntax::is_newline(C)).collect()
-}
+{ Text.chars().filter( | & C | typst_syntax::is_newline(C)).collect() }
 
 fn ComputeTrailIndentWidth(Text: & str, Config: & Config_Settings) -> usize
 {
-    let Trail: & str = match Text.rfind('\n').or_else(|| Text.rfind('\r'))
-    {
-        Some(P) => & Text[P + 1..],
-        None => "",
-    };
-    Trail.chars().map(| C | if C == '\t' { Config.Indent_Width } else { 1 }).sum()
+    let Trail: & str = match Text.rfind('\n').or_else( || Text.rfind('\r'))
+    { Some(P) => & Text[P + 1..], None => "", };
+    Trail.chars().map( | C | if C == '\t' { Config.Indent_Width } else { 1 }).sum()
 }
 
 fn ReindentMarkupTrivia(Text: & str, OldBase: usize, NewBase: usize, Config: & Config_Settings) -> String
@@ -3489,9 +2923,7 @@ fn ReindentMarkupTrivia(Text: & str, OldBase: usize, NewBase: usize, Config: & C
         for _ in 0..Rem { Out.push(' '); }
     }
     else
-    {
-        for _ in 0..TargetSpaces { Out.push(' '); }
-    }
+    { for _ in 0..TargetSpaces { Out.push(' '); } }
     Out
 }
 
@@ -3508,22 +2940,22 @@ fn ComputeMarkupInteriorBaseIndent(MarkupNode: & SyntaxNode) -> usize
             if Idx + 1 == Children.len()
             { continue ; }
             let Text = Child.leaf_text();
-            let Trail = match Text.rfind('\n').or_else(|| Text.rfind('\r'))
-            {
-                Some(P) => & Text[P + 1..],
-                None => "",
-            };
+            let Trail = match Text.rfind('\n').or_else( || Text.rfind('\r'))
+            { Some(P) => & Text[P + 1..], None => "", };
             let Width = Trail.chars().count();
             MinIndent = Some(match MinIndent { Some(M) => M.min(Width), None => Width });
         }
-        else if matches!(Child.kind(), SyntaxKind::Strong | SyntaxKind::Emph | SyntaxKind::Heading | SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem | SyntaxKind::Ref)
+        else if matches!
+        (
+            Child.kind(), SyntaxKind::Strong | SyntaxKind::Emph | SyntaxKind::Heading | SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem | SyntaxKind::Ref
+        )
         {
             for Inner in Child.children()
             {
                 if Inner.kind() == SyntaxKind::Markup
                 {
                     let Sub = ComputeMarkupInteriorBaseIndent(Inner);
-                    if Inner.children().any(| C | matches!(C.kind(), SyntaxKind::SpaceWithNewline | SyntaxKind::Parbreak))
+                    if Inner.children().any( | C | matches ! (C.kind(), SyntaxKind::SpaceWithNewline | SyntaxKind::Parbreak))
                     {
                         MinIndent = Some(match MinIndent { Some(M) => M.min(Sub), None => Sub });
                     }

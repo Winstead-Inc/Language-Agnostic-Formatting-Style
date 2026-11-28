@@ -30,13 +30,13 @@ const DEFAULT_EXCLUDED_DIRS: & [ & str] = &
     "stable-x86_64-pc-windows-msvc", "rustlib", "llvm-project", "nightly-x86_64-pc-windows-msvc", "beta-x86_64-pc-windows-msvc",
 ];
 
-fn ShouldUseAnsiColorWithEnv(IsTerminal: bool, NoColorVal: Option< & std::ffi::OsStr>, TermVal: Option< & std::ffi::OsStr>) -> bool
+fn ShouldUseAnsiColorWithEnv(IsTerminal: bool , NoColorVal: Option< & std::ffi::OsStr>, TermVal: Option< & std::ffi::OsStr>) -> bool
 {
     if ! IsTerminal
     { return false; }
-    if NoColorVal.is_some_and(| V | ! V.is_empty())
+    if NoColorVal.is_some_and( | V | ! V.is_empty())
     { return false; }
-    if TermVal.is_some_and(| V | V == "dumb")
+    if TermVal.is_some_and( | V | V == "dumb")
     { return false; }
     true
 }
@@ -199,7 +199,7 @@ fn StripWindowsExtendedPrefixWithOs(Spec: & str, IsWindows: bool) -> String
     if IsWindows
     {
         if let Some(Rest) = Spec.strip_prefix("\\\\?\\UNC\\")
-        { return format!("\\\\{}", Rest); }
+        { return format ! ("\\\\{}", Rest); }
         if let Some(Rest) = Spec.strip_prefix("\\\\?\\")
         { return Rest.to_string(); }
     }
@@ -208,27 +208,19 @@ fn StripWindowsExtendedPrefixWithOs(Spec: & str, IsWindows: bool) -> String
 
 #[inline]
 fn StripWindowsExtendedPrefix(Spec: & str) -> String
-{
-    StripWindowsExtendedPrefixWithOs(Spec, cfg!(windows))
-}
+{ StripWindowsExtendedPrefixWithOs(Spec, cfg ! (windows)) }
 
 #[inline]
 fn PathStringsEqual(A: & str, B: & str) -> bool
-{
-    if cfg!(windows) { A.eq_ignore_ascii_case(B) } else { A == B }
-}
+{ if cfg ! (windows) { A.eq_ignore_ascii_case(B) } else { A == B } }
 
 #[inline]
 fn PathStartsWith(Haystack: & str, Needle: & str) -> bool
 {
     if cfg!(windows)
-    {
-        Haystack.get(..Needle.len()).map_or(false, | Prefix | Prefix.eq_ignore_ascii_case(Needle))
-    }
+    { Haystack.get (..Needle.len()).map_or(false, | Prefix | Prefix.eq_ignore_ascii_case(Needle)) }
     else
-    {
-        Haystack.starts_with(Needle)
-    }
+    { Haystack.starts_with(Needle) }
 }
 
 #[inline]
@@ -237,28 +229,18 @@ fn PathEndsWith(Haystack: & str, Needle: & str) -> bool
     if cfg!(windows)
     {
         let Start = Haystack.len().saturating_sub(Needle.len());
-        Haystack.get(Start..).map_or(false, | Suffix | Suffix.eq_ignore_ascii_case(Needle))
+        Haystack. get(Start..).map_or(false, | Suffix | Suffix.eq_ignore_ascii_case(Needle))
     }
     else
-    {
-        Haystack.ends_with(Needle)
-    }
+    { Haystack.ends_with(Needle) }
 }
 
 #[inline]
 fn PathContains(Haystack: & str, Needle: & str) -> bool
-{
-    if cfg!(windows)
-    { Haystack.to_ascii_lowercase().contains( & Needle.to_ascii_lowercase()) }
-    else
-    { Haystack.contains(Needle) }
-}
+{ if cfg ! (windows) { Haystack.to_ascii_lowercase().contains( & Needle.to_ascii_lowercase()) } else { Haystack.contains(Needle) } }
 
 fn NormalizePathForComparison(P: & Path) -> String
-{
-    let Lossy = P.to_string_lossy();
-    StripWindowsExtendedPrefix( & Lossy).replace('\\', "/")
-}
+{ let Lossy = P.to_string_lossy(); StripWindowsExtendedPrefix( & Lossy).replace('\\', "/") }
 
 fn PathsReferToSameFile(A: & Path, B: & Path) -> bool
 {
@@ -301,9 +283,7 @@ fn WildcardMatchWithCase(Pattern: & str, Text: & str, CaseSensitive: bool) -> bo
 }
 
 fn WildcardMatch(Pattern: & str, Text: & str) -> bool
-{
-    WildcardMatchWithCase(Pattern, Text, ! cfg!(windows))
-}
+{ WildcardMatchWithCase(Pattern, Text, ! cfg ! (windows)) }
 
 fn IsBinaryFile(PathTarget: & Path) -> bool
 {
@@ -342,7 +322,13 @@ fn IsDirExcluded(DirName: & str, DirPath: & Path, ExcludedPatterns: & [String]) 
         if WildcardMatch(CleanPattern, DirName)
         || WildcardMatch(CleanPattern, & DirPathStr)
         || PathStringsEqual( & DirPathStr, CleanPattern)
-        || ( ! RelPattern.is_empty() && (PathEndsWith( & DirPathStr, & format ! ("/{}", RelPattern)) || PathContains( & DirPathStr, & format ! ("/{}/", RelPattern)) || PathStartsWith( & DirPathStr, & format ! ("{}/", RelPattern))))
+        ||
+        (
+            ! RelPattern.is_empty() &&
+            (
+                PathEndsWith( & DirPathStr, & format ! ("/{}", RelPattern)) || PathContains( & DirPathStr, & format ! ("/{}/", RelPattern)) || PathStartsWith( & DirPathStr, & format ! ("{}/", RelPattern))
+            )
+        )
         { return true; }
     }
 
@@ -390,12 +376,9 @@ fn NormalizePathSpec(Spec: & str) -> (String, bool)
     let mut HadTrailingSlash = false;
 
     // Handle Windows command-line quoting where \" was parsed as a literal quote at the end
-    #[cfg(windows)]
+   #[cfg(windows)]
     if S.ends_with('"') || S.ends_with('\'')
-    {
-        S.pop();
-        HadTrailingSlash = true;
-    }
+    { S.pop(); HadTrailingSlash = true; }
 
     if S.ends_with('\\') || S.ends_with('/')
     {
@@ -413,31 +396,24 @@ static TEMP_FILE_COUNTER: AtomicUsize = AtomicUsize:: new (0);
 fn SafelyWriteFileWithSourcePerms(FilePath: & Path, Content: & str, SourcePermsRef: Option< & Path>) -> std::io::Result < () >
 {
     let ResolvedTarget = if fs::symlink_metadata(FilePath).map_or(false, | M | M.file_type().is_symlink())
-    {
-        fs::canonicalize(FilePath).unwrap_or_else(| _ | FilePath.to_path_buf())
-    }
+    { fs::canonicalize(FilePath).unwrap_or_else( | _ | FilePath.to_path_buf()) }
     else
-    {
-        FilePath.to_path_buf()
-    };
+    { FilePath.to_path_buf() };
 
     let ExistingPerms = fs::metadata( & ResolvedTarget)
-        .ok()
-        .map(| M | M.permissions())
-        .or_else(|| SourcePermsRef.and_then(| Src | fs::metadata(Src).ok().map(| M | M.permissions())));
+   .ok()
+   .map( | M | M.permissions())
+   .or_else( || SourcePermsRef.and_then( | Src | fs::metadata(Src).ok().map( | M | M.permissions())));
 
     let ParentDir = match ResolvedTarget.parent()
-    {
-        Some(P) if ! P.as_os_str().is_empty() => P,
-        _ => Path::new ("."),
-    };
+    { Some(P) if ! P.as_os_str().is_empty() => P, _ => Path::new ("."), };
     fs::create_dir_all(ParentDir)?;
 
     let Pid = std::process::id();
     let Nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(| D | D.as_nanos())
-        .unwrap_or(0);
+   .duration_since(std::time::UNIX_EPOCH)
+   .map( | D | D.as_nanos())
+   .unwrap_or(0);
 
     for Attempt in 0..32usize
     {
@@ -446,40 +422,23 @@ fn SafelyWriteFileWithSourcePerms(FilePath: & Path, Content: & str, SourcePermsR
         let TempPath = ParentDir.join(TempName);
 
         match fs::OpenOptions:: new ()
-            .write(true)
-            .create_new(true)
-            .open( & TempPath)
+       .write(true)
+       .create_new(true)
+       .open( & TempPath)
         {
             Ok(mut TempFile) =>
             {
-                let WriteRes = (|| -> io::Result<()>
-                {
-                    TempFile.write_all(Content.as_bytes())?;
-                    TempFile.sync_all()?;
-                    Ok(())
-                })();
+                let WriteRes = ( || -> io::Result < () > { TempFile.write_all(Content.as_bytes())?; TempFile.sync_all()?; Ok(()) })();
                 drop(TempFile);
 
                 if let Err(E) = WriteRes
-                {
-                    let _ = fs::remove_file( & TempPath);
-                    return Err(E);
-                }
+                { let _ = fs::remove_file( & TempPath); return Err(E); }
 
                 if let Some(Perms) = ExistingPerms
-                {
-                    if let Err(E) = fs::set_permissions( & TempPath, Perms)
-                    {
-                        let _ = fs::remove_file( & TempPath);
-                        return Err(E);
-                    }
-                }
+                { if let Err(E) = fs::set_permissions( & TempPath, Perms) { let _ = fs::remove_file( & TempPath); return Err(E); } }
 
                 if let Err(E) = fs::rename( & TempPath, & ResolvedTarget)
-                {
-                    let _ = fs::remove_file( & TempPath);
-                    return Err(E);
-                }
+                { let _ = fs::remove_file( & TempPath); return Err(E); }
                 return Ok(());
             }
             Err(E) if E.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -491,9 +450,7 @@ fn SafelyWriteFileWithSourcePerms(FilePath: & Path, Content: & str, SourcePermsR
 }
 
 fn SafelyWriteFile(FilePath: & Path, Content: & str) -> std::io::Result < () >
-{
-    SafelyWriteFileWithSourcePerms(FilePath, Content, None)
-}
+{ SafelyWriteFileWithSourcePerms(FilePath, Content, None) }
 
 fn TransformFileName(FileName: & str, Prefix: Option< & str>, Suffix: Option< & str>) -> String
 {
@@ -539,7 +496,7 @@ fn ComputeRelativeSubPath(SourceFilePath: & Path, BaseDirs: & [String]) -> PathB
         let PrefixWithSlash = if TrimmedBase.ends_with('/')
         { TrimmedBase.to_string() }
         else
-        { format!("{}/", TrimmedBase) };
+        { format ! ("{}/", TrimmedBase) };
 
         if PathStartsWith(CleanSource, & PrefixWithSlash)
         {
@@ -549,11 +506,8 @@ fn ComputeRelativeSubPath(SourceFilePath: & Path, BaseDirs: & [String]) -> PathB
         }
         else if PathStringsEqual(CleanSource, TrimmedBase)
         {
-            if let Some(Name) = SourceFilePath.file_name().and_then(| N | N.to_str())
-            {
-                if BestMatch.is_none()
-                { BestMatch = Some(Name); }
-            }
+            if let Some(Name) = SourceFilePath.file_name().and_then( | N | N.to_str())
+            { if BestMatch.is_none() { BestMatch = Some(Name); } }
         }
     }
 
@@ -732,7 +686,7 @@ fn MatchesSpecifiedTarget(Candidate: & Path, Spec: & str) -> bool
     {
         // Recursive match: candidate is inside SpecPath directory tree
         if let (Ok(CanonCandidate), Ok(CanonSpec)) = (fs::canonicalize(Candidate), fs::canonicalize(SpecPath)) { if CanonCandidate.starts_with( & CanonSpec) { return true; } }
-        let PrefixWithSlash = if CleanSpecStr.ends_with('/') { CleanSpecStr.to_string() } else { format!("{}/", CleanSpecStr) };
+        let PrefixWithSlash = if CleanSpecStr.ends_with('/') { CleanSpecStr.to_string() } else { format ! ("{}/", CleanSpecStr) };
         if PathStartsWith(CleanCandidate, & PrefixWithSlash)
         || ( ! CleanSpecStr.starts_with('/') && PathContains(CleanCandidate, & format ! ("/{}/", CleanSpecStr)))
         { return true; }
@@ -776,9 +730,7 @@ fn IsSpecifiedFileEligible(PathTarget: & Path, AllTypes: bool , AllowedExtension
 }
 
 fn DetectLanguageForFile(FilePathStr: & str, Content: & str) -> Source_Language
-{
-    Source_Language::DetectForPath(Path::new (FilePathStr), Content)
-}
+{ Source_Language::DetectForPath(Path::new (FilePathStr), Content) }
 
 fn CollectFilesShallow(DirPath: & Path, AllTypes: bool , AllowedExtensions: & [String], ExcludedPatterns: & [String], Collected: & mut Vec<String>,)
 {
@@ -787,7 +739,7 @@ fn CollectFilesShallow(DirPath: & Path, AllTypes: bool , AllowedExtensions: & [S
 
     if let Ok(Entries) = fs::read_dir(DirPath)
     {
-        let mut Paths: Vec<PathBuf> = Entries.flatten().map(| E | E.path()).collect();
+        let mut Paths: Vec<PathBuf> = Entries.flatten().map( | E | E.path()).collect();
         Paths.sort();
         for SubPath in Paths
         {
@@ -803,7 +755,7 @@ fn CollectFilesRecursively(DirPath: & Path, AllTypes: bool , AllowedExtensions: 
 
     if let Ok(Entries) = fs::read_dir(DirPath)
     {
-        let mut Paths: Vec<PathBuf> = Entries.flatten().map(| E | E.path()).collect();
+        let mut Paths: Vec<PathBuf> = Entries.flatten().map( | E | E.path()).collect();
         Paths.sort();
         for SubPath in Paths
         {
@@ -827,7 +779,7 @@ fn ExpandGlobPattern(Pattern: & str, AllTypes: bool , AllowedExtensions: & [Stri
     {
         let DirSlice = if SlashIdx == 0
         { "/" }
-        else if SlashIdx == 2 && Normalized.as_bytes().get(1) == Some( & b':')
+        else if SlashIdx == 2 && Normalized.as_bytes(). get(1) == Some( & b':')
         { & Normalized[..=SlashIdx] }
         else
         { & Normalized[..SlashIdx] };
@@ -838,7 +790,7 @@ fn ExpandGlobPattern(Pattern: & str, AllTypes: bool , AllowedExtensions: & [Stri
     let DirPath = Path:: new (DirPart);
     if let Ok(Entries) = fs::read_dir(DirPath)
     {
-        let mut Paths: Vec<PathBuf> = Entries.flatten().map(| E | E.path()).collect();
+        let mut Paths: Vec<PathBuf> = Entries.flatten().map( | E | E.path()).collect();
         Paths.sort();
         for P in Paths
         {
@@ -1490,10 +1442,7 @@ fn Main()
     if ! ReformatFailed && ! OutputToStdout
     {
         if let Some(ref TargetFile) = OutputFailedPath
-        {
-            if Path:: new (TargetFile).exists()
-            { let _ = fs::write(TargetFile, ""); }
-        }
+        { if Path::new (TargetFile).exists() { let _ = fs::write(TargetFile, ""); } }
     }
 
     let StartTime = Instant::now();
@@ -1915,7 +1864,7 @@ mod Tests
         assert_eq!(NormalizePathSpec("scratch"),("scratch".to_string(), false));
         assert_eq!(NormalizePathSpec("sample.c"),("sample.c".to_string(), false));
 
-        #[cfg(windows)]
+       #[cfg(windows)]
         {
             assert_eq!(NormalizePathSpec("C:\\work\\scratch\""),("C:\\work\\scratch".to_string(), true));
             assert_eq!(NormalizePathSpec("\\\\?\\C:\\work\\scratch\\"),("C:\\work\\scratch".to_string(), true));
@@ -1940,7 +1889,10 @@ mod Tests
         assert_eq!(OutPosix1, PathBuf::from("/Users/dev/proj/dist/main.rs"));
 
         // Multiple POSIX base directories must never overwrite DestPath via absolute RelParent
-        let OutPosixMulti = ComputeOutputPath(Path::new ("/home/dev/proj/src/lib.rs"), Some("/home/dev/proj/out"), None, None, & ["/home/dev/proj/src".to_string(), "/home/dev/proj/tests".to_string()], false);
+        let OutPosixMulti = ComputeOutputPath
+        (
+            Path:: new ("/home/dev/proj/src/lib.rs"), Some("/home/dev/proj/out"), None, None, & ["/home/dev/proj/src".to_string(), "/home/dev/proj/tests".to_string()], false
+        );
         assert_eq!(OutPosixMulti, PathBuf::from("/home/dev/proj/out/lib.rs"));
 
         // Unmatched absolute source path must still land inside DestPath
@@ -1953,15 +1905,12 @@ mod Tests
     {
         let EmptyExcludes: Vec<String> = Vec:: new ();
         // Extensions remain case-insensitive on all OSes
-        assert!(IsFileEligible(Path::new ("Main.RS"), false, & vec!["rs".to_string()], & EmptyExcludes));
-        assert!(IsFileEligible(Path::new ("Doc.TYP"), false, & vec!["typ".to_string()], & EmptyExcludes));
+        assert!(IsFileEligible(Path::new ("Main.RS"), false, & vec ! ["rs".to_string()], & EmptyExcludes));
+        assert!(IsFileEligible(Path::new ("Doc.TYP"), false, & vec ! ["typ".to_string()], & EmptyExcludes));
 
         // File path matching respects Linux/POSIX case sensitivity vs Windows case insensitivity
         if cfg!(windows)
-        {
-            assert!(MatchesSpecifiedFile(Path::new ("src/Main.rs"), "src/main.rs"));
-            assert!(WildcardMatch("*.RS", "main.rs"));
-        }
+        { assert ! (MatchesSpecifiedFile(Path::new ("src/Main.rs"), "src/main.rs")); assert ! (WildcardMatch("*.RS", "main.rs")); }
         else
         {
             assert!( ! MatchesSpecifiedFile(Path::new ("src/Main.rs"), "src/main.rs"));
@@ -1985,7 +1934,7 @@ mod Tests
     fn Test_Safely_Write_File_Preserves_Unix_Permissions()
     {
         use std::os::unix::fs::PermissionsExt;
-        let TempBase = std::env::temp_dir().join(format!("lafs_perm_test_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let TempBase = std::env::temp_dir().join(format ! ("lafs_perm_test_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         fs::create_dir_all( & TempBase).unwrap();
         let ScriptPath = TempBase.join("run.sh");
         fs::write( & ScriptPath, "#!/bin/sh\necho old\n").unwrap();
@@ -2069,11 +2018,11 @@ mod Tests
         Logger.Println("normal status");
         Logger.Eprintln("simulated error");
         Logger.Flush_To_Files();
-        assert!(*Logger.Disable_Log_Files.lock().unwrap());
+        assert!( * Logger.Disable_Log_Files.lock().unwrap());
 
-        let NonExistentFailed = std::env::temp_dir().join(format!("lafs_no_failed_{}.txt", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let NonExistentFailed = std::env::temp_dir().join(format ! ("lafs_no_failed_{}.txt", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         AppendFailedEntry("File: dummy.typ\nReason: err", & None);
-        assert!(!NonExistentFailed.exists());
+        assert!( ! NonExistentFailed.exists());
     }
 
    #[test]

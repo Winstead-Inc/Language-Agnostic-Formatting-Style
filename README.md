@@ -146,14 +146,11 @@ Downstream Rust applications (such as desktop shells, IDEs, or LSP servers) can 
 ```rust
 use std::path::Path;
 use Language_Agnostic_Formatting_Style::
-{
-    Config_Settings, FormatByName, FormatForLanguage, FormatForPath, FormatSource,
-    FormatWithOptions, Format_Options, Source_Language,
-};
+{ Config_Settings, FormatByName, FormatForLanguage, FormatForPath, FormatSource, FormatWithOptions, Format_Options, Source_Language, };
 
-fn FormatExamples() -> Result<(), String>
+fn FormatExamples() -> Result < (), String >
 {
-    let Config = Config_Settings::default();
+    let Config = Config_Settings:: default();
 
     // 1. Format with explicit language enum
     let TypstRes = FormatForLanguage("#let Add(a, b) = {\n  a + b\n}\n", Source_Language::Typst, & Config)?;
@@ -168,9 +165,9 @@ fn FormatExamples() -> Result<(), String>
     assert_eq!(ShRes.Language, Source_Language::Shell);
 
     // 4. Structured options with strict Typst error reporting
-    let Options = Format_Options::default()
-        .WithFilePath("document.typ")
-        .WithStrict(true);
+    let Options = Format_Options:: default()
+   .WithFilePath("document.typ")
+   .WithStrict(true);
     let StrictRes = FormatWithOptions("#let Pair = (1, 2)\n", & Options)?;
     assert_eq!(StrictRes.Language, Source_Language::Typst);
 
