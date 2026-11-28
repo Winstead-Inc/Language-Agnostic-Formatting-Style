@@ -2020,6 +2020,7 @@ impl <'a> Typst_Cst_Emitter<'a>
 
             // Check for directly trailing `;` and same-line comments
             let mut J = I + 1;
+            let mut SawSemicolon = false;
             while J < Children.len()
             {
                 match Children[J].kind()
@@ -2029,6 +2030,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     {
                         self.TrimCodeTrailingSpaceBeforePunct();
                         self.EmitRaw(";");
+                        SawSemicolon = true;
                         J += 1;
                     }
                     SyntaxKind::BlockComment =>
@@ -2046,6 +2048,12 @@ impl <'a> Typst_Cst_Emitter<'a>
                     }
                     _ => break,
                 }
+            }
+
+            if ! SawSemicolon && (! self.Config.Preserve_Empty_Lines || self.Config.Max_Blank_Lines == 0) && NextCodeItemStartsWithBracketOrParen( & Children[J..])
+            {
+                self.TrimCodeTrailingSpaceBeforePunct();
+                self.EmitRaw(";");
             }
 
             FirstEmitted = true;
@@ -3375,6 +3383,38 @@ impl <'a> Typst_Cst_Emitter<'a>
 // ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================
+
+fn FirstNonTriviaLeafKind(Node: & SyntaxNode) -> Option<SyntaxKind>
+{
+    if Node.children().len() == 0
+    {
+        if Node.kind().is_trivia()
+        { None }
+        else
+        { Some(Node.kind()) }
+    }
+    else
+    {
+        for Child in Node.children()
+        {
+            if let Some(Kind) = FirstNonTriviaLeafKind(Child)
+            { return Some(Kind); }
+        }
+        None
+    }
+}
+
+fn NextCodeItemStartsWithBracketOrParen(Rest: & [SyntaxNode]) -> bool
+{
+    for Node in Rest
+    {
+        let Kind = Node.kind();
+        if Kind.is_trivia() || Kind == SyntaxKind::Semicolon
+        { continue ; }
+        return matches!(FirstNonTriviaLeafKind(Node), Some(SyntaxKind::LeftBracket | SyntaxKind::LeftParen));
+    }
+    false
+}
 
 fn HasOversizedNestedCodeBlock(Node: & SyntaxNode, MaxStmts: usize) -> bool
 {
