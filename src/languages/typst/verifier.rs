@@ -7,9 +7,11 @@ use crate::languages::typst::regime::
     BuildDocHarnessCompiledSource,
     BuildDocHarnessDisplaySource,
     Doc_Harness_Chunk,
-    ExtractFormattableTypstRawBlock,
-    ExtractTypstFencedRawBlockEnvelope,
+    ExtractFormattableTypstRawBlockWithContext,
+    ExtractTypstFencedRawBlockEnvelopeWithContext,
     HasDocHarnessDirective,
+    IsRawInTypstDocExampleArgs,
+    IsTypstDocExampleCallee,
     IsVerbatimLeafOrAtom,
     ParseTypstRawBody,
     PartitionDocHarnessChunks,
@@ -58,7 +60,7 @@ pub fn VerifySemanticEquivalence(Original: & str, Formatted: & str) -> Result<()
     let OrigRoot = typst_syntax::parse(Original);
     let FormRoot = typst_syntax::parse(Formatted);
 
-    CompareSubtrees( & OrigRoot, & FormRoot, SyntaxMode::Markup, "root")
+    CompareSubtrees( & OrigRoot, & FormRoot, SyntaxMode::Markup, "root", false)
 }
 
 /// Verifies Gate 1 (parse validity) and Gate 2 (semantic CST equivalence) for a
@@ -78,7 +80,7 @@ pub fn VerifyRawInnerParseAndEquivalence(OrigBody: & str, FormBody: & str, RawMo
         Typst_Raw_Parse_Mode::Markup => SyntaxMode::Markup,
         Typst_Raw_Parse_Mode::Code => SyntaxMode::Code,
     };
-    CompareSubtrees( & OrigRoot, & FormRoot, Mode, "raw")
+    CompareSubtrees( & OrigRoot, & FormRoot, Mode, "raw", false)
 }
 
 /// Gate 3: Verify strict byte-for-byte idempotence.
@@ -118,7 +120,7 @@ fn BuildFirstDiffMessage(First: & str, Second: & str) -> String
     )
 }
 
-fn CompareSubtrees(Orig: & SyntaxNode, Form: & SyntaxNode, Mode: SyntaxMode, Path: & str) -> Result<(), String>
+fn CompareSubtrees(Orig: & SyntaxNode, Form: & SyntaxNode, Mode: SyntaxMode, Path: & str, AllowUnlabeledRaw: bool) -> Result<(), String>
 {
     if Orig.kind() != Form.kind()
     {
@@ -136,7 +138,7 @@ fn CompareSubtrees(Orig: & SyntaxNode, Form: & SyntaxNode, Mode: SyntaxMode, Pat
 
     if Kind == SyntaxKind::Raw
     {
-        return VerifyRawSubtreeEquivalence(Orig, Form, Path);
+        return VerifyRawSubtreeEquivalence(Orig, Form, Path, AllowUnlabeledRaw);
     }
 
     if IsVerbatimLeafOrAtom(Kind)
@@ -232,7 +234,17 @@ fn CompareSubtrees(Orig: & SyntaxNode, Form: & SyntaxNode, Mode: SyntaxMode, Pat
     for (Idx, ((OChild, OChildMode), (FChild, _FChildMode))) in OrigFiltered.iter().zip(FormFiltered.iter()).enumerate()
     {
         let ChildPath = format!("{}/{:?}[{}]", Path, OChild.kind(), Idx);
-        CompareSubtrees(OChild, FChild, * OChildMode, & ChildPath)?;
+        let ChildAllowUnlabeledRaw = match Kind
+        {
+            SyntaxKind::FuncCall if OChild.kind() == SyntaxKind::Args =>
+            {
+                IsTypstDocExampleCallee(Orig) && IsTypstDocExampleCallee(Form)
+            }
+            SyntaxKind::Args if AllowUnlabeledRaw => matches!(OChild.kind(), SyntaxKind::Raw | SyntaxKind::Named),
+            SyntaxKind::Named if AllowUnlabeledRaw => OChild.kind() == SyntaxKind::Raw,
+            _ => false,
+        };
+        CompareSubtrees(OChild, FChild, * OChildMode, & ChildPath, ChildAllowUnlabeledRaw)?;
     }
 
     Ok(())
@@ -274,7 +286,7 @@ fn VerifyRawBodyEquivalence(OrigBody: & str, FormBody: & str, Mode: Typst_Raw_Pa
         Typst_Raw_Parse_Mode::Markup => SyntaxMode::Markup,
         Typst_Raw_Parse_Mode::Code => SyntaxMode::Code,
     };
-    CompareSubtrees( & OrigInner, & FormInner, InnerMode, SubPath)
+    CompareSubtrees( & OrigInner, & FormInner, InnerMode, SubPath, false)
 }
 
 fn VerifyDocHarnessRawBlockEquivalence(OrigEnv: & Typst_Fenced_Raw_Block<'_>, FormEnv: & Typst_Fenced_Raw_Block<'_>, Path: & str) -> Result<(), String>
@@ -333,6 +345,22 @@ fn VerifyDocHarnessRawBlockEquivalence(OrigEnv: & Typst_Fenced_Raw_Block<'_>, Fo
                 let SubPath = format!("{}[raw:{}:seg{}]", Path, OrigEnv.Lang, Idx);
                 VerifyRawBodyEquivalence(OSeg, FSeg, OrigEnv.Parse_Mode, & SubPath)?;
             }
+            (Doc_Harness_Chunk::FormatDirectiveRun(ORun), Doc_Harness_Chunk::FormatDirectiveRun(FRun)) =>
+            {
+                if ORun.Marker != FRun.Marker || ORun.Base_Indent != FRun.Base_Indent
+                {
+                    return Err
+                    (
+                        format!
+                        (
+                            "E_VERIFY(TYPST_G2): Doc-harness directive run metadata mismatch at {} chunk {}",
+                            Path, Idx
+                        )
+                    );
+                }
+                let SubPath = format!("{}[raw:{}:dir{}]", Path, OrigEnv.Lang, Idx);
+                VerifyRawBodyEquivalence( & ORun.Stripped_Source, & FRun.Stripped_Source, OrigEnv.Parse_Mode, & SubPath)?;
+            }
             _ =>
             {
                 return Err
@@ -368,16 +396,24 @@ fn VerifyDocHarnessRawBlockEquivalence(OrigEnv: & Typst_Fenced_Raw_Block<'_>, Fo
     )
 }
 
-fn VerifyRawSubtreeEquivalence(Orig: & SyntaxNode, Form: & SyntaxNode, Path: & str) -> Result<(), String>
+fn VerifyRawSubtreeEquivalence(Orig: & SyntaxNode, Form: & SyntaxNode, Path: & str, AllowUnlabeledRaw: bool) -> Result<(), String>
 {
-    if let (Some(OrigBlock), Some(FormBlock)) = (ExtractFormattableTypstRawBlock(Orig), ExtractFormattableTypstRawBlock(Form))
+    if let (Some(OrigBlock), Some(FormBlock)) =
+    (
+        ExtractFormattableTypstRawBlockWithContext(Orig, AllowUnlabeledRaw),
+        ExtractFormattableTypstRawBlockWithContext(Form, AllowUnlabeledRaw),
+    )
     {
         VerifyRawMetaMatch( & OrigBlock, & FormBlock, Path)?;
         let SubPath = format!("{}[raw:{}]", Path, OrigBlock.Lang);
         return VerifyRawBodyEquivalence( & OrigBlock.Dedented_Body, & FormBlock.Dedented_Body, OrigBlock.Parse_Mode, & SubPath);
     }
 
-    if let (Some(OrigEnv), Some(FormEnv)) = (ExtractTypstFencedRawBlockEnvelope(Orig), ExtractTypstFencedRawBlockEnvelope(Form))
+    if let (Some(OrigEnv), Some(FormEnv)) =
+    (
+        ExtractTypstFencedRawBlockEnvelopeWithContext(Orig, AllowUnlabeledRaw),
+        ExtractTypstFencedRawBlockEnvelopeWithContext(Form, AllowUnlabeledRaw),
+    )
     {
         if HasDocHarnessDirective( & OrigEnv.Dedented_Body) || HasDocHarnessDirective( & FormEnv.Dedented_Body)
         {
@@ -703,14 +739,15 @@ fn CheckLafsNode
         }
         SyntaxKind::Raw =>
         {
-            if let Some(Block) = ExtractFormattableTypstRawBlock(Node.get())
+            let AllowUnlabeled = IsRawInTypstDocExampleArgs(Node);
+            if let Some(Block) = ExtractFormattableTypstRawBlockWithContext(Node.get(), AllowUnlabeled)
             {
                 let InnerRoot = ParseTypstRawBody( & Block.Dedented_Body, Block.Parse_Mode);
                 let InnerLinked = LinkedNode::new( & InnerRoot);
                 let InnerLines = LineIndex::New( & Block.Dedented_Body);
                 CheckLafsNode( & InnerLinked, & Block.Dedented_Body, & InnerLines, false, false, false, false)?;
             }
-            else if let Some(Envelope) = ExtractTypstFencedRawBlockEnvelope(Node.get())
+            else if let Some(Envelope) = ExtractTypstFencedRawBlockEnvelopeWithContext(Node.get(), AllowUnlabeled)
             {
                 if HasDocHarnessDirective( & Envelope.Dedented_Body)
                 {
@@ -718,9 +755,17 @@ fn CheckLafsNode
                     {
                         for Chunk in Chunks
                         {
-                            if let Doc_Harness_Chunk::FormatSegment(Segment) = Chunk
+                            match Chunk
                             {
-                                VerifyLafsComplianceInMode( & Segment, Envelope.Parse_Mode)?;
+                                Doc_Harness_Chunk::FormatSegment(Segment) =>
+                                {
+                                    VerifyLafsComplianceInMode( & Segment, Envelope.Parse_Mode)?;
+                                }
+                                Doc_Harness_Chunk::FormatDirectiveRun(Run) =>
+                                {
+                                    VerifyLafsComplianceInMode( & Run.Stripped_Source, Envelope.Parse_Mode)?;
+                                }
+                                Doc_Harness_Chunk::VerbatimLine(_) => {}
                             }
                         }
                     }

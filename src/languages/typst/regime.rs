@@ -1,6 +1,6 @@
 #![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, dead_code)]
 
-use typst_syntax:: { SyntaxKind, SyntaxMode, SyntaxNode, ast, ast::AstNode };
+use typst_syntax:: { LinkedNode, SyntaxKind, SyntaxMode, SyntaxNode, ast, ast::AstNode };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Typst_Formatting_Regime
@@ -446,6 +446,71 @@ pub fn ClassifyTypstRawLang(Lang: & str) -> Option<Typst_Raw_Parse_Mode>
     }
 }
 
+/// Maps an optional Typst raw language tag to its inner parse regime, allowing
+/// unlabeled blocks (`None`) to parse as `Markup` when explicitly authorized by
+/// an enclosing `#example(...)`, `#preview(...)`, or `#source(...)` call context.
+pub fn ClassifyTypstRawLangWithContext(Lang: Option<& str>, AllowUnlabeledMarkup: bool) -> Option<Typst_Raw_Parse_Mode>
+{
+    match Lang
+    {
+        Some(Tag) => ClassifyTypstRawLang(Tag),
+        None if AllowUnlabeledMarkup => Some(Typst_Raw_Parse_Mode::Markup),
+        None => None,
+    }
+}
+
+/// Returns true if `CallNode` is a `FuncCall` whose callee identifier or field
+/// name ends with `example`, `preview`, or `source`.
+pub fn IsTypstDocExampleCallee(CallNode: & SyntaxNode) -> bool
+{
+    if CallNode.kind() != SyntaxKind::FuncCall
+    { return false; }
+
+    let Some(CallAst) = ast::FuncCall::from_untyped(CallNode)
+    else
+    { return false; };
+
+    let CalleeNode = CallAst.callee().to_untyped();
+    let Name: Option<& str> = match CalleeNode.kind()
+    {
+        SyntaxKind::Ident => Some(CalleeNode.leaf_text().as_str()),
+        SyntaxKind::FieldAccess => ast::FieldAccess::from_untyped(CalleeNode).map(| FA | FA.field().get().as_str()),
+        _ => None,
+    };
+
+    Name.is_some_and(| N | N.ends_with("example") || N.ends_with("preview") || N.ends_with("source"))
+}
+
+/// Returns true if `RawNode` sits directly inside `Args` (positional or named)
+/// of a `FuncCall` whose callee identifier/field ends with `example`, `preview`, or `source`.
+pub fn IsRawInTypstDocExampleArgs(RawNode: & LinkedNode<'_>) -> bool
+{
+    let Some(Parent) = RawNode.parent()
+    else
+    { return false; };
+
+    let ArgsNode = match Parent.kind()
+    {
+        SyntaxKind::Args => Parent,
+        SyntaxKind::Named =>
+        {
+            let Some(Grand) = Parent.parent()
+            else
+            { return false; };
+            if Grand.kind() != SyntaxKind::Args
+            { return false; }
+            Grand
+        }
+        _ => return false,
+    };
+
+    let Some(CallNode) = ArgsNode.parent()
+    else
+    { return false; };
+
+    IsTypstDocExampleCallee(CallNode.get())
+}
+
 /// Parses an extracted raw block body using the corresponding `typst-syntax` entry point.
 pub fn ParseTypstRawBody(Body: & str, Mode: Typst_Raw_Parse_Mode) -> SyntaxNode
 {
@@ -512,12 +577,43 @@ pub fn BuildDocHarnessDisplaySource(Body: & str) -> String
     OutLines.join("\n")
 }
 
+/// Directive marker kind inside a Typst documentation harness raw block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doc_Harness_Marker
+{
+    Compiled,
+    Display,
+}
+
+impl Doc_Harness_Marker
+{
+    pub fn AsStr(self) -> &'static str
+    {
+        match self
+        {
+            Doc_Harness_Marker::Compiled => ">>>",
+            Doc_Harness_Marker::Display => "<<<",
+        }
+    }
+}
+
+/// A contiguous `>>>` or `<<<` directive run extracted for independent parsing and formatting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Doc_Harness_Directive_Run
+{
+    pub Marker: Doc_Harness_Marker,
+    pub Base_Indent: String,
+    pub Stripped_Source: String,
+    pub Original_Lines: Vec<String>,
+}
+
 /// A line or contiguous formattable segment extracted from a doc-harness raw block (`>>>` / `<<<`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Doc_Harness_Chunk
 {
     VerbatimLine(String),
     FormatSegment(String),
+    FormatDirectiveRun(Doc_Harness_Directive_Run),
 }
 
 fn HasParseErrors(Text: & str, Mode: Typst_Raw_Parse_Mode) -> bool
@@ -527,9 +623,112 @@ fn HasParseErrors(Text: & str, Mode: Typst_Raw_Parse_Mode) -> bool
     Root.diagnosis().errors || ! Errors.is_empty()
 }
 
-/// Partitions a fenced Typst raw block containing `>>>` / `<<<` lines into untouched directive lines
-/// and independently valid formattable non-directive segments. Returns `None` if either the compiled
-/// view, display view, any preceding prefix, or any non-directive segment fails strict syntax checks.
+fn ClassifyDirectiveLine(Line: & str) -> Option<Doc_Harness_Marker>
+{
+    let Trimmed = Line.trim_start();
+    if Trimmed.starts_with(">>>")
+    { Some(Doc_Harness_Marker::Compiled) }
+    else if Trimmed.starts_with("<<<")
+    { Some(Doc_Harness_Marker::Display) }
+    else
+    { None }
+}
+
+fn LeadingWhitespaceSlice(Line: & str) -> & str
+{
+    let TrimmedLen = Line.trim_start().len();
+    & Line[..Line.len() - TrimmedLen]
+}
+
+fn TryBuildDirectiveRun(RunLines: & [& str], Marker: Doc_Harness_Marker, Mode: Typst_Raw_Parse_Mode, Chunks: & mut Vec<Doc_Harness_Chunk>) -> bool
+{
+    let MarkerStr = Marker.AsStr();
+    let mut ParsedLines: Vec<(& str, & str)> = Vec::with_capacity(RunLines.len());
+    for & Line in RunLines
+    {
+        let Ws = LeadingWhitespaceSlice(Line);
+        let Some(AfterMarker) = Line[Ws.len()..].strip_prefix(MarkerStr)
+        else
+        {
+            for & Orig in RunLines
+            { Chunks.push(Doc_Harness_Chunk::VerbatimLine(Orig.to_string())); }
+            return false;
+        };
+        ParsedLines.push((Ws, AfterMarker));
+    }
+
+    let Some(FirstNonBlank) = ParsedLines.iter().position(| (_, After) | ! After.trim().is_empty())
+    else
+    {
+        for & Orig in RunLines
+        { Chunks.push(Doc_Harness_Chunk::VerbatimLine(Orig.to_string())); }
+        return false;
+    };
+    let LastNonBlank = ParsedLines.iter().rposition(| (_, After) | ! After.trim().is_empty()).unwrap() + 1;
+
+    let BaseIndent = ParsedLines[FirstNonBlank].0;
+    let IsUniformValid = ParsedLines.iter().all(| (Ws, After) |
+    {
+        if After.trim().is_empty()
+        {
+            (* Ws == BaseIndent || Ws.is_empty()) && (After.is_empty() || After.starts_with(' '))
+        }
+        else
+        {
+            * Ws == BaseIndent && After.starts_with(' ')
+        }
+    });
+
+    if ! IsUniformValid
+    {
+        for & Orig in RunLines
+        { Chunks.push(Doc_Harness_Chunk::VerbatimLine(Orig.to_string())); }
+        return false;
+    }
+
+    let mut StrippedLines: Vec<& str> = Vec::with_capacity(LastNonBlank - FirstNonBlank);
+    for (_, After) in & ParsedLines[FirstNonBlank..LastNonBlank]
+    {
+        if After.trim().is_empty()
+        { StrippedLines.push(""); }
+        else
+        { StrippedLines.push(After.strip_prefix(' ').unwrap_or(After)); }
+    }
+    let StrippedSource = StrippedLines.join("\n");
+
+    if HasParseErrors( & StrippedSource, Mode)
+    {
+        for & Orig in RunLines
+        { Chunks.push(Doc_Harness_Chunk::VerbatimLine(Orig.to_string())); }
+        return false;
+    }
+
+    for & Orig in & RunLines[..FirstNonBlank]
+    { Chunks.push(Doc_Harness_Chunk::VerbatimLine(Orig.to_string())); }
+
+    Chunks.push
+    (
+        Doc_Harness_Chunk::FormatDirectiveRun
+        (
+            Doc_Harness_Directive_Run
+            {
+                Marker,
+                Base_Indent: BaseIndent.to_string(),
+                Stripped_Source: StrippedSource,
+                Original_Lines: RunLines[FirstNonBlank..LastNonBlank].iter().map(| S | (* S).to_string()).collect(),
+            }
+        )
+    );
+
+    for & Orig in & RunLines[LastNonBlank..]
+    { Chunks.push(Doc_Harness_Chunk::VerbatimLine(Orig.to_string())); }
+
+    true
+}
+
+/// Partitions a fenced Typst raw block containing `>>>` / `<<<` lines into contiguous `Directive(">>>")`,
+/// `Directive("<<<")`, and `Visible` runs. Partial directive runs are preserved verbatim without breaking
+/// surrounding valid runs; returns `None` if whole compiled/display views or any visible segment fail syntax checks.
 pub fn PartitionDocHarnessChunks(Body: & str, Mode: Typst_Raw_Parse_Mode) -> Option<Vec<Doc_Harness_Chunk>>
 {
     if ! HasDocHarnessDirective(Body) || Body.trim().is_empty()
@@ -541,22 +740,23 @@ pub fn PartitionDocHarnessChunks(Body: & str, Mode: Typst_Raw_Parse_Mode) -> Opt
 
     let RawLines: Vec<& str> = Body.split('\n').collect();
     let mut Chunks: Vec<Doc_Harness_Chunk> = Vec::new ();
-    let mut SegmentCount = 0usize;
+    let mut FormattableCount = 0usize;
     let mut Idx = 0usize;
 
     while Idx < RawLines.len()
     {
-        if IsDocHarnessDirectiveLine(RawLines[Idx])
+        if let Some(Marker) = ClassifyDirectiveLine(RawLines[Idx])
         {
-            // Strip any stale leading whitespace left over by uneven fence dedentation so `AssembleFencedRawBlock`
-            // never double-indents `>>>` / `<<<` lines when applying `TargetBodyIndent`.
-            Chunks.push(Doc_Harness_Chunk::VerbatimLine(RawLines[Idx].trim_start().to_string()));
-            Idx += 1;
+            let SpanStart = Idx;
+            while Idx < RawLines.len() && ClassifyDirectiveLine(RawLines[Idx]) == Some(Marker)
+            { Idx += 1; }
+            if TryBuildDirectiveRun( & RawLines[SpanStart..Idx], Marker, Mode, & mut Chunks)
+            { FormattableCount += 1; }
             continue;
         }
 
         let SpanStart = Idx;
-        while Idx < RawLines.len() && ! IsDocHarnessDirectiveLine(RawLines[Idx])
+        while Idx < RawLines.len() && ClassifyDirectiveLine(RawLines[Idx]).is_none()
         { Idx += 1; }
         let SpanEnd = Idx;
 
@@ -576,22 +776,29 @@ pub fn PartitionDocHarnessChunks(Body: & str, Mode: Typst_Raw_Parse_Mode) -> Opt
         while LastNonBlank > FirstNonBlank && RawLines[LastNonBlank - 1].trim().is_empty()
         { LastNonBlank -= 1; }
 
-        // Every preceding prefix (both compiled and display) must already be syntactically balanced
-        // so hidden `>>> {` / `>>> #grid(` wrappers never cause non-directive lines to misparse.
-        if FirstNonBlank > 0
-        {
-            let Prefix = RawLines[..FirstNonBlank].join("\n");
-            if HasParseErrors( & BuildDocHarnessCompiledSource( & Prefix), Mode)
-                || HasParseErrors( & BuildDocHarnessDisplaySource( & Prefix), Mode)
-            { return None; }
-        }
-
         let Segment = RawLines[FirstNonBlank..LastNonBlank].join("\n");
         if HasParseErrors( & Segment, Mode)
         { return None; }
 
-        Chunks.push(Doc_Harness_Chunk::FormatSegment(Segment));
-        SegmentCount += 1;
+        // If an unclosed `>>>` / `<<<` directive precedes this visible segment, keep this visible segment
+        // verbatim rather than misparsing it outside its enclosing wrapper or breaking subsequent valid runs.
+        let PrefixHasErrors = FirstNonBlank > 0 &&
+        {
+            let Prefix = RawLines[..FirstNonBlank].join("\n");
+            HasParseErrors( & BuildDocHarnessCompiledSource( & Prefix), Mode)
+                || HasParseErrors( & BuildDocHarnessDisplaySource( & Prefix), Mode)
+        };
+
+        if PrefixHasErrors
+        {
+            for Line in & RawLines[FirstNonBlank..LastNonBlank]
+            { Chunks.push(Doc_Harness_Chunk::VerbatimLine((* Line).to_string())); }
+        }
+        else
+        {
+            Chunks.push(Doc_Harness_Chunk::FormatSegment(Segment));
+            FormattableCount += 1;
+        }
 
         for Line in & RawLines[LastNonBlank..SpanEnd]
         {
@@ -599,15 +806,16 @@ pub fn PartitionDocHarnessChunks(Body: & str, Mode: Typst_Raw_Parse_Mode) -> Opt
         }
     }
 
-    if SegmentCount == 0
+    if FormattableCount == 0
     { None }
     else
     { Some(Chunks) }
 }
 
 /// Extracts fence metadata and dedented body from a multiline Typst raw block (`example`, `typ`,
-/// `typst`, `examplec`, `typc`), without checking doc-harness directives or inner syntax validity.
-pub fn ExtractTypstFencedRawBlockEnvelope(Node: & SyntaxNode) -> Option<Typst_Fenced_Raw_Block<'_>>
+/// `typst`, `examplec`, `typc`, or unlabeled fences when `AllowUnlabeledMarkup` is true),
+/// without checking doc-harness directives or inner syntax validity.
+pub fn ExtractTypstFencedRawBlockEnvelopeWithContext(Node: & SyntaxNode, AllowUnlabeledMarkup: bool) -> Option<Typst_Fenced_Raw_Block<'_>>
 {
     if Node.kind() != SyntaxKind::Raw
     { return None; }
@@ -616,23 +824,29 @@ pub fn ExtractTypstFencedRawBlockEnvelope(Node: & SyntaxNode) -> Option<Typst_Fe
     if ! RawAst.block()
     { return None; }
 
-    let LangNode = RawAst.lang()?;
-    let Lang = LangNode.get().as_str();
-    let ParseMode = ClassifyTypstRawLang(Lang)?;
+    let (Lang, OpenTrimmedIdx) = match RawAst.lang()
+    {
+        Some(LangNode) => (LangNode.get().as_str(), 2usize),
+        None => ("", 1usize),
+    };
+    let LangOpt = if Lang.is_empty() { None } else { Some(Lang) };
+    let ParseMode = ClassifyTypstRawLangWithContext(LangOpt, AllowUnlabeledMarkup)?;
 
     let Children = Node.children().as_slice();
-    if Children.len() < 5
+    if Children.len() < OpenTrimmedIdx + 3
     { return None; }
 
-    if Children[0].kind() != SyntaxKind::RawDelim || Children[1].kind() != SyntaxKind::RawLang
+    if Children[0].kind() != SyntaxKind::RawDelim
+    { return None; }
+    if OpenTrimmedIdx == 2 && Children[1].kind() != SyntaxKind::RawLang
     { return None; }
 
     let Delim = Children[0].leaf_text().as_str();
     if Delim.len() < 3 || Children[Children.len() - 1].kind() != SyntaxKind::RawDelim || Children[Children.len() - 1].leaf_text().as_str() != Delim
     { return None; }
 
-    // Opening fence line must contain only whitespace after `RawLang` (must include a newline).
-    let OpenTrimmed = & Children[2];
+    // Opening fence line must contain only whitespace after `RawLang` (or opening `RawDelim` when unlabeled) and must include a newline.
+    let OpenTrimmed = & Children[OpenTrimmedIdx];
     if OpenTrimmed.kind() != SyntaxKind::RawTrimmed || ! OpenTrimmed.leaf_text().chars().any(typst_syntax::is_newline)
     { return None; }
 
@@ -650,7 +864,7 @@ pub fn ExtractTypstFencedRawBlockEnvelope(Node: & SyntaxNode) -> Option<Typst_Fe
     { return None; }
 
     // Ensure interior nodes contain only dedented Text / RawTrimmed lines.
-    if Children[3..Children.len() - 2].iter().any(| C | ! matches!(C.kind(), SyntaxKind::Text | SyntaxKind::RawTrimmed))
+    if Children[OpenTrimmedIdx + 1..Children.len() - 2].iter().any(| C | ! matches!(C.kind(), SyntaxKind::Text | SyntaxKind::RawTrimmed))
     { return None; }
 
     let Lines: Vec<& str> = RawAst.lines().map(| T | T.get().as_str()).collect();
@@ -674,12 +888,17 @@ pub fn ExtractTypstFencedRawBlockEnvelope(Node: & SyntaxNode) -> Option<Typst_Fe
     )
 }
 
-/// Extracts a formattable multiline Typst raw block (`example`, `typ`, `typst`, `examplec`, `typc`).
-/// Returns `None` for inline spans, unlabeled blocks, non-Typst languages, blocks with non-blank
-/// fence lines, empty bodies, `>>>`/`<<<` doc-harness directives, or invalid Typst syntax.
-pub fn ExtractFormattableTypstRawBlock(Node: & SyntaxNode) -> Option<Typst_Fenced_Raw_Block<'_>>
+/// Extracts fence metadata and dedented body from an explicitly language-tagged multiline Typst raw block.
+pub fn ExtractTypstFencedRawBlockEnvelope(Node: & SyntaxNode) -> Option<Typst_Fenced_Raw_Block<'_>>
 {
-    let Block = ExtractTypstFencedRawBlockEnvelope(Node)?;
+    ExtractTypstFencedRawBlockEnvelopeWithContext(Node, false)
+}
+
+/// Extracts a formattable multiline Typst raw block (`example`, `typ`, `typst`, `examplec`, `typc`,
+/// or unlabeled when `AllowUnlabeledMarkup` is true).
+pub fn ExtractFormattableTypstRawBlockWithContext(Node: & SyntaxNode, AllowUnlabeledMarkup: bool) -> Option<Typst_Fenced_Raw_Block<'_>>
+{
+    let Block = ExtractTypstFencedRawBlockEnvelopeWithContext(Node, AllowUnlabeledMarkup)?;
     if HasDocHarnessDirective( & Block.Dedented_Body)
     { return None; }
 
@@ -688,4 +907,10 @@ pub fn ExtractFormattableTypstRawBlock(Node: & SyntaxNode) -> Option<Typst_Fence
     { return None; }
 
     Some(Block)
+}
+
+/// Extracts a formattable explicitly language-tagged multiline Typst raw block.
+pub fn ExtractFormattableTypstRawBlock(Node: & SyntaxNode) -> Option<Typst_Fenced_Raw_Block<'_>>
+{
+    ExtractFormattableTypstRawBlockWithContext(Node, false)
 }

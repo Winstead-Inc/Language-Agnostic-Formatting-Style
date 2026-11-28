@@ -959,3 +959,268 @@ fn Test_Typst_Doc_Harness_Nested_ContentBlock_Indentation()
         Formatted
     );
 }
+
+#[test]
+fn Test_Typst_Unlabeled_Example_Raw_And_Contiguous_Directive_Runs()
+{
+    let Input = r####"#example(single: true, ```
+  >>> #let conf(
+  >>>   title: none,
+  >>>   authors: (),
+  >>>   abstract: [],
+  >>>   doc,
+  >>> ) =
+  >>> {
+  >>>   set text(font: "Libertinus Serif", 11pt)
+  >>>   set par(justify: true)
+  >>>   set page(
+  >>>     "us-letter",
+  >>>     margin: auto,
+  >>>     header: align(
+  >>>       right + horizon,
+  >>>       title
+  >>>     ),
+  >>>     numbering: "1",
+  >>>     columns: 2
+  >>>   )
+  >>>
+  >>>   show heading.where(
+  >>>     level: 1
+  >>>   ): it => block(
+  >>>     align(center,
+  >>>       text(
+  >>>         13pt,
+  >>>         weight: "regular",
+  >>>         smallcaps(it.body),
+  >>>       )
+  >>>     ),
+  >>>   )
+  >>>   show heading.where(
+  >>>     level: 2
+  >>>   ): it => box(
+  >>>     text(
+  >>>       11pt,
+  >>>       weight: "regular",
+  >>>       style: "italic",
+  >>>       it.body + [.],
+  >>>     )
+  >>>   )
+  >>>
+  >>>   place(top, float: true, scope: "parent",
+  >>>   {
+  >>>     set align(center)
+  >>>     text(17pt, title)
+  >>>
+  >>>     let count = calc.min(authors.len(), 3)
+  >>>     grid(
+  >>>       columns: (1fr,) * count,
+  >>>       row-gutter: 24pt,
+  >>>       ..authors.map(
+  >>>         author =>
+  >>>         [
+  >>>         #author.name \
+  >>>         #author.affiliation \
+  >>>         #link("mailto:" + author.email)
+  >>>         ]
+  >>>       ),
+  >>>     )
+  >>>
+  >>>     par(justify: false)
+  >>>     [
+  >>>       *Abstract* \
+  >>>       #abstract
+  >>>     ]
+  >>>   })
+  >>>
+  >>>   set align(left)
+  >>>   doc
+  >>> }
+  <<< #import "conf.typ": conf
+  #show: conf.with(
+    title: [
+      Towards Improved Modelling
+    ],
+    authors:
+    (
+      (
+        name: "Theresa Tungsten",
+        affiliation: "Artos Institute",
+        email: "tung@artos.edu",
+      ),
+      (
+        name: "Eugene Deklan",
+        affiliation: "Honduras State",
+        email: "e.deklan@hstate.hn",
+      ),
+    ),
+    abstract: lorem(80),
+  )
+
+  Let's get started writing this
+  article by putting insightful
+  paragraphs right here!
+  >>> #lorem(500)
+  ```)
+"####;
+
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 100;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("Unlabeled #example(single: true, ```...```) with >>>/<<< runs failed 4-gate check");
+
+    assert!
+    (
+        Formatted.contains("#example\n(\n    single: true,\n    ```\n    >>> #let conf(title: none, authors: (), abstract: [], doc) =\n    >>> {\n"),
+        "Expected #example call and unlabeled raw block >>> #let conf header & detached {{ to be LAFS-formatted:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("    >>>     set page\n    >>>     (\n"),
+        "Expected K&R set page( inside >>> run to detach paren in LAFS geometry:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("\n    >>>\n"),
+        "Expected bare >>> blank directive lines without trailing space:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("    >>>     place\n    >>>     (\n"),
+        "Expected place( inside >>> run to detach paren in LAFS geometry:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("    >>>             grid\n    >>>             (\n"),
+        "Expected grid( inside >>> run to detach paren:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("    <<< #import \"conf.typ\": conf\n    #show: conf.with\n    (\n"),
+        "Expected <<< import line and visible #show: conf.with(...) to format cleanly:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("    >>> #lorem(500)\n    ```,\n)"),
+        "Expected trailing >>> #lorem(500) and unlabeled closing fence:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        ! Formatted.contains(">>>   set page(") && ! Formatted.contains(">>>     grid("),
+        "Zero K&R opener hugs may remain inside formatted >>> run:\n{}",
+        Formatted
+    );
+
+    // Gate 4 must reject unformatted K&R opener hugs inside unlabeled #example(...) >>> runs.
+    assert!
+    (
+        lafs::languages::typst::verifier::VerifyLafsCompliance(Input).is_err(),
+        "Gate 4 must catch K&R opener hugs inside unlabeled #example(...) raw block >>> runs"
+    );
+}
+
+#[test]
+fn Test_Typst_Preview_Source_Unlabeled_Raw_And_Run_Failsafe()
+{
+    let Input = r####"#preview(```
+  #let f(x) = {
+    x + 1
+  }
+```)
+
+#docs.source(
+    body: ```
+    <<< #let helper(x) = {
+    <<<   let y = x + 1
+    <<<   y * 2
+    <<< }
+    #helper(3)
+    ```
+)
+
+#custom-example(```
+  >>> #let ok(x) = {
+  >>>   x + 1
+  >>> }
+  >>> #rect[
+  Hello *world*
+  >>> ]
+  #let nums = (
+    1,
+    2,
+  )
+```)
+
+```
+#let top-level-untagged = {
+  1 + 2
+}
+```
+
+#note(```
+#let non-doc-call = {
+  3 + 4
+}
+```)
+
+#example[
+```
+#let prose-embedded-untagged = {
+  5 + 6
+}
+```
+]
+"####;
+
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 120;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("Preview/source unlabeled raw & run fail-safe 4-gate check failed");
+
+    assert!
+    (
+        Formatted.contains("#preview\n(\n    ```\n    #let f(x) = { x + 1 }\n    ```,\n)"),
+        "Expected unlabeled raw inside #preview(...) to format in Markup mode:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("#docs.source\n(\n    body: ```\n    <<< #let helper(x) = { let y = x + 1; y * 2 }\n    #helper(3)\n    ```,\n)"),
+        "Expected named unlabeled raw inside #docs.source(body: ...) and <<< run to format:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("    >>> #let ok(x) = { x + 1 }\n    >>> #rect[\n    Hello *world*\n    >>> ]\n    #let nums = (1, 2)\n"),
+        "Expected valid >>> and visible runs to format while partial >>> #rect[ / >>> ] fragments stay untouched:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("```\n#let top-level-untagged = {\n  1 + 2\n}\n```"),
+        "Top-level unlabeled raw block must stay untouched:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("```\n#let non-doc-call = {\n  3 + 4\n}\n```,"),
+        "Unlabeled raw block inside non-example/preview/source call must stay untouched:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("```\n#let prose-embedded-untagged = {\n  5 + 6\n}\n```"),
+        "Unlabeled raw block inside ContentBlock prose of #example[...] must stay untouched:\n{}",
+        Formatted
+    );
+}
