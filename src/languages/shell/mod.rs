@@ -7,6 +7,8 @@ impl Shell_Formatter
 {
     pub fn Format(Source: & str, Config: & Config_Settings) -> Result<String, String>
     {
+        let Normalized = crate::types::NormalizeLineEndings(Source);
+        let Source = Normalized.as_ref();
         let mut Lexer = Shell_Lexer::New(Source);
         let Tokens = Lexer.TokenizeAll();
 
@@ -134,7 +136,7 @@ impl <'a> Shell_Lexer<'a>
                 // Scan delimiter tag
                 if let Some(TagCh) = self.Peek()
                 {
-                    if TagCh != '\n' && TagCh != ';' && TagCh != '&' && TagCh != '|'
+                    if TagCh != '\n' && TagCh != '\r' && TagCh != ';' && TagCh != '&' && TagCh != '|'
                     {
                         let DelimTag = self.ScanHeredocDelimiterTag();
                         let TagLine = self.Line;
@@ -256,9 +258,9 @@ impl <'a> Shell_Lexer<'a>
 
             if Ch == '['
             {
-                let IsTestBracket = self.PeekAhead(1) == Some(' ') || self.PeekAhead(1) == Some('\t') || self.PeekAhead(1) == Some('\n') ||
+                let IsTestBracket = self.PeekAhead(1) == Some(' ') || self.PeekAhead(1) == Some('\t') || self.PeekAhead(1) == Some('\n') || self.PeekAhead(1) == Some('\r') ||
                 (
-                    self.PeekAhead(1) == Some('[') && (self.PeekAhead(2) == Some(' ') || self.PeekAhead(2) == Some('\t') || self.PeekAhead(2) == Some('\n'))
+                    self.PeekAhead(1) == Some('[') && (self.PeekAhead(2) == Some(' ') || self.PeekAhead(2) == Some('\t') || self.PeekAhead(2) == Some('\n') || self.PeekAhead(2) == Some('\r'))
                 );
                 if IsTestBracket
                 {
@@ -300,10 +302,11 @@ impl <'a> Shell_Lexer<'a>
                 continue;
             }
             // Line continuation \
-            if Ch == '\\' && self.PeekAhead(1) == Some('\n')
+            if Ch == '\\' && (self.PeekAhead(1) == Some('\n') || (self.PeekAhead(1) == Some('\r') && self.PeekAhead(2) == Some('\n')))
             {
                 self.Advance();
                 // '\'
+                if self.Peek() == Some('\r') { self.Advance(); }
                 self.Advance();
                 // '\n'
                 RawTokens.push
@@ -329,7 +332,7 @@ impl <'a> Shell_Lexer<'a>
     fn ScanLineComment( & mut self) -> String
     {
         let mut Result = String:: new ();
-        while let Some(Ch) = self.Peek() { if Ch == '\n' { break ; } Result.push(self.Advance().unwrap()); }
+        while let Some(Ch) = self.Peek() { if Ch == '\n' || Ch == '\r' { break ; } Result.push(self.Advance().unwrap()); }
         Result
     }
 
@@ -403,6 +406,7 @@ impl <'a> Shell_Lexer<'a>
             self.Advance();
             if Ch == '\n'
             {
+                if CurrentLine.ends_with('\r') { CurrentLine.pop(); }
                 let Trimmed = CurrentLine.trim_start_matches('\t');
                 if Trimmed == CleanDelimiter { Result.push_str( & CurrentLine); CurrentLine.clear(); break ; }
                 Result.push_str( & CurrentLine);
@@ -412,7 +416,11 @@ impl <'a> Shell_Lexer<'a>
             else { CurrentLine.push(Ch); }
         }
 
-        if ! CurrentLine.is_empty() { Result.push_str( & CurrentLine); }
+        if ! CurrentLine.is_empty()
+        {
+            if CurrentLine.ends_with('\r') { CurrentLine.pop(); }
+            Result.push_str( & CurrentLine);
+        }
 
         Result
     }
@@ -491,9 +499,9 @@ impl <'a> Shell_Lexer<'a>
             // Test brackets [ and ] vs glob patterns
             if Ch == '['
             {
-                let IsTestBracket = self.PeekAhead(1) == Some(' ') || self.PeekAhead(1) == Some('\t') || self.PeekAhead(1) == Some('\n') ||
+                let IsTestBracket = self.PeekAhead(1) == Some(' ') || self.PeekAhead(1) == Some('\t') || self.PeekAhead(1) == Some('\n') || self.PeekAhead(1) == Some('\r') ||
                 (
-                    self.PeekAhead(1) == Some('[') && (self.PeekAhead(2) == Some(' ') || self.PeekAhead(2) == Some('\t') || self.PeekAhead(2) == Some('\n'))
+                    self.PeekAhead(1) == Some('[') && (self.PeekAhead(2) == Some(' ') || self.PeekAhead(2) == Some('\t') || self.PeekAhead(2) == Some('\n') || self.PeekAhead(2) == Some('\r'))
                 );
                 if IsTestBracket && Result.is_empty() { break ; }
             }
@@ -1027,7 +1035,10 @@ pub fn VerifyShellTokenEquivalence(OriginalSource: & str, FormattedSource: & str
     }
 
     for (Index, (Orig, Form)) in OrigSignificant.iter().zip(FormSignificant.iter()).enumerate()
-    { if Orig != Form { return Err(format ! ("E_VERIFY(V1): Safety Gate Failed: Token #{} mismatch! (Expected '{}', Got '{}')", Index, Orig, Form)); } }
+    {
+        if crate::types::NormalizeLineEndings(Orig.trim_end()) != crate::types::NormalizeLineEndings(Form.trim_end())
+        { return Err(format ! ("E_VERIFY(V1): Safety Gate Failed: Token #{} mismatch! (Expected '{}', Got '{}')", Index, Orig, Form)); }
+    }
 
     Ok(())
 }

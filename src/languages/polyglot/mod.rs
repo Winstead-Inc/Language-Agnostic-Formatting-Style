@@ -11,7 +11,8 @@ impl Polyglot_Formatter
 {
     pub fn Format(Source: & str, Config: & Config_Settings) -> Result<String, String>
     {
-        let Tokens = Self::Tokenize(Source);
+        let Normalized = crate::types::NormalizeLineEndings(Source);
+        let Tokens = Self::Tokenize(Normalized.as_ref());
         let Nodes = Self::BuildTree( & Tokens);
         let Formatted = Self::Emit( & Nodes, Config, 0);
         Ok(Formatted)

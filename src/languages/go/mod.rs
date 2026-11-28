@@ -10,6 +10,8 @@ impl Go_Formatter
 {
     pub fn Format(Source: & str, Config: & Config_Settings) -> Result<String, String>
     {
+        let Normalized = crate::types::NormalizeLineEndings(Source);
+        let Source = Normalized.as_ref();
         let mut Scanner = Lexer_Scanner::New(Source, Config.Language);
         let Tokens = Scanner.TokenizeAll();
 

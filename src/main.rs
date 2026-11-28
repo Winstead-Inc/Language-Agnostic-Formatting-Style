@@ -30,6 +30,25 @@ const DEFAULT_EXCLUDED_DIRS: & [ & str] = &
     "stable-x86_64-pc-windows-msvc", "rustlib", "llvm-project", "nightly-x86_64-pc-windows-msvc", "beta-x86_64-pc-windows-msvc",
 ];
 
+fn ShouldUseAnsiColorWithEnv(IsTerminal: bool, NoColorVal: Option< & std::ffi::OsStr>, TermVal: Option< & std::ffi::OsStr>) -> bool
+{
+    if ! IsTerminal
+    { return false; }
+    if NoColorVal.is_some_and(| V | ! V.is_empty())
+    { return false; }
+    if TermVal.is_some_and(| V | V == "dumb")
+    { return false; }
+    true
+}
+
+fn ShouldUseAnsiColor(IsStdout: bool) -> bool
+{
+    let IsTerm = if IsStdout { io::stdout().is_terminal() } else { io::stderr().is_terminal() };
+    let NoColor = env::var_os("NO_COLOR");
+    let Term = env::var_os("TERM");
+    ShouldUseAnsiColorWithEnv(IsTerm, NoColor.as_deref(), Term.as_deref())
+}
+
 const DOCUMENT_EXTENSIONS: & [ & str] = &
 [
     "adoc", "asciidoc", "pdf", "docx", "doc", "rst", "rtf", "odt", "pages", "ppt", "pptx", "key", "xls", "xlsx", "numbers", "csv", "tsv", "epub", "tex", "latex", "txt", "org", "textile", "yml", "yaml", "log",
@@ -175,7 +194,86 @@ fn PrintUsage(Logger: & Terminal_Logger)
     Logger.Println("  -v, --version               Show version information");
 }
 
-fn WildcardMatch(Pattern: & str, Text: & str) -> bool
+fn StripWindowsExtendedPrefixWithOs(Spec: & str, IsWindows: bool) -> String
+{
+    if IsWindows
+    {
+        if let Some(Rest) = Spec.strip_prefix("\\\\?\\UNC\\")
+        { return format!("\\\\{}", Rest); }
+        if let Some(Rest) = Spec.strip_prefix("\\\\?\\")
+        { return Rest.to_string(); }
+    }
+    Spec.to_string()
+}
+
+#[inline]
+fn StripWindowsExtendedPrefix(Spec: & str) -> String
+{
+    StripWindowsExtendedPrefixWithOs(Spec, cfg!(windows))
+}
+
+#[inline]
+fn PathStringsEqual(A: & str, B: & str) -> bool
+{
+    if cfg!(windows) { A.eq_ignore_ascii_case(B) } else { A == B }
+}
+
+#[inline]
+fn PathStartsWith(Haystack: & str, Needle: & str) -> bool
+{
+    if cfg!(windows)
+    {
+        Haystack.get(..Needle.len()).map_or(false, | Prefix | Prefix.eq_ignore_ascii_case(Needle))
+    }
+    else
+    {
+        Haystack.starts_with(Needle)
+    }
+}
+
+#[inline]
+fn PathEndsWith(Haystack: & str, Needle: & str) -> bool
+{
+    if cfg!(windows)
+    {
+        let Start = Haystack.len().saturating_sub(Needle.len());
+        Haystack.get(Start..).map_or(false, | Suffix | Suffix.eq_ignore_ascii_case(Needle))
+    }
+    else
+    {
+        Haystack.ends_with(Needle)
+    }
+}
+
+#[inline]
+fn PathContains(Haystack: & str, Needle: & str) -> bool
+{
+    if cfg!(windows)
+    { Haystack.to_ascii_lowercase().contains( & Needle.to_ascii_lowercase()) }
+    else
+    { Haystack.contains(Needle) }
+}
+
+fn NormalizePathForComparison(P: & Path) -> String
+{
+    let Lossy = P.to_string_lossy();
+    StripWindowsExtendedPrefix( & Lossy).replace('\\', "/")
+}
+
+fn PathsReferToSameFile(A: & Path, B: & Path) -> bool
+{
+    let NormA = NormalizePathForComparison(A);
+    let NormB = NormalizePathForComparison(B);
+    let CleanA = NormA.trim_start_matches("./");
+    let CleanB = NormB.trim_start_matches("./");
+    if PathStringsEqual(CleanA, CleanB)
+    { return true; }
+    if let (Ok(CanonA), Ok(CanonB)) = (fs::canonicalize(A), fs::canonicalize(B))
+    { return CanonA == CanonB; }
+    false
+}
+
+fn WildcardMatchWithCase(Pattern: & str, Text: & str, CaseSensitive: bool) -> bool
 {
     let PChars: Vec<char> = Pattern.chars().collect();
     let TChars: Vec<char> = Text.chars().collect();
@@ -186,7 +284,13 @@ fn WildcardMatch(Pattern: & str, Text: & str) -> bool
 
     while TI < TChars.len()
     {
-        if PI < PChars.len() && (PChars[PI] == '?' || PChars[PI].to_ascii_lowercase() == TChars[TI].to_ascii_lowercase()) { PI += 1; TI += 1; }
+        let CharsMatch = PI < PChars.len()
+        &&
+        (
+            PChars[PI] == '?'
+            || if CaseSensitive { PChars[PI] == TChars[TI] } else { PChars[PI].to_ascii_lowercase() == TChars[TI].to_ascii_lowercase() }
+        );
+        if CharsMatch { PI += 1; TI += 1; }
         else if PI < PChars.len() && PChars[PI] == '*' { StarP = Some(PI); PI += 1; StarT = TI; }
         else if let Some(SP) = StarP { PI = SP + 1; StarT += 1; TI = StarT; } else { return false; }
     }
@@ -194,6 +298,11 @@ fn WildcardMatch(Pattern: & str, Text: & str) -> bool
     while PI < PChars.len() && PChars[PI] == '*' { PI += 1; }
 
     PI == PChars.len()
+}
+
+fn WildcardMatch(Pattern: & str, Text: & str) -> bool
+{
+    WildcardMatchWithCase(Pattern, Text, ! cfg!(windows))
 }
 
 fn IsBinaryFile(PathTarget: & Path) -> bool
@@ -208,27 +317,33 @@ fn IsBinaryFile(PathTarget: & Path) -> bool
 
 fn IsDirExcluded(DirName: & str, DirPath: & Path, ExcludedPatterns: & [String]) -> bool
 {
-    if DEFAULT_EXCLUDED_DIRS.iter().any( | & D | D.eq_ignore_ascii_case(DirName)) { return true; }
-    if DirName.to_ascii_lowercase().starts_with("old.src") { return true; }
+    if DEFAULT_EXCLUDED_DIRS.iter().any( | & D | PathStringsEqual(D, DirName)) { return true; }
     let LowerDir = DirName.to_ascii_lowercase();
-    if LowerDir.ends_with("-pc-windows-msvc") || LowerDir.ends_with("-pc-windows-gnu") || LowerDir.ends_with("-unknown-linux-gnu") || LowerDir.ends_with("-apple-darwin")
+    if LowerDir.starts_with("old.src") { return true; }
+    if LowerDir.ends_with("-pc-windows-msvc") || LowerDir.ends_with("-pc-windows-gnu") || LowerDir.ends_with("-unknown-linux-gnu") || LowerDir.ends_with("-unknown-linux-musl") || LowerDir.ends_with("-apple-darwin")
     {
         return true;
     }
 
-    let DirPathStr = DirPath.to_string_lossy().replace('\\', "/");
+    let DirPathStr = NormalizePathForComparison(DirPath);
     let LowerPath = DirPathStr.to_ascii_lowercase();
     if LowerPath.starts_with("old.src") || LowerPath.contains("/old.src") { return true; }
-    if LowerPath.contains("/rustlib") || LowerPath.contains("/llvm-project") || LowerPath.contains("stable-x86_64") || LowerPath.contains("nightly-x86_64") || LowerPath.contains("beta-x86_64")
+    if LowerPath.contains("/rustlib") || LowerPath.contains("/llvm-project") || LowerPath.contains("stable-x86_64") || LowerPath.contains("nightly-x86_64") || LowerPath.contains("beta-x86_64") || LowerPath.contains("stable-aarch64") || LowerPath.contains("nightly-aarch64") || LowerPath.contains("beta-aarch64")
     {
         return true;
     }
 
     for Pattern in ExcludedPatterns
     {
-        let CleanPattern = Pattern.trim_matches('/').trim_matches('\\');
-        if WildcardMatch(CleanPattern, DirName) || WildcardMatch(CleanPattern, & DirPathStr) || DirPathStr.ends_with(CleanPattern) || DirPathStr.contains( & format ! ("/{}/", CleanPattern))
-        || DirPathStr.starts_with( & format ! ("{}/", CleanPattern)) { return true; }
+        let NormPattern = StripWindowsExtendedPrefix(Pattern).replace('\\', "/");
+        let CleanPattern = NormPattern.trim_end_matches('/');
+        let RelPattern = CleanPattern.trim_start_matches('/');
+        if CleanPattern.is_empty() { continue ; }
+        if WildcardMatch(CleanPattern, DirName)
+        || WildcardMatch(CleanPattern, & DirPathStr)
+        || PathStringsEqual( & DirPathStr, CleanPattern)
+        || ( ! RelPattern.is_empty() && (PathEndsWith( & DirPathStr, & format ! ("/{}", RelPattern)) || PathContains( & DirPathStr, & format ! ("/{}/", RelPattern)) || PathStartsWith( & DirPathStr, & format ! ("{}/", RelPattern))))
+        { return true; }
     }
 
     false
@@ -237,15 +352,22 @@ fn IsDirExcluded(DirName: & str, DirPath: & Path, ExcludedPatterns: & [String]) 
 fn IsFileEligible(PathTarget: & Path, AllTypes: bool , AllowedExtensions: & [String], ExcludedPatterns: & [String],) -> bool
 {
     let FileName = PathTarget.file_name().unwrap_or_default().to_string_lossy();
-    let PathStr = PathTarget.to_string_lossy().replace('\\', "/");
+    let PathStr = NormalizePathForComparison(PathTarget);
     // 1. Check user exclusion patterns
     for Pattern in ExcludedPatterns
     {
-        let CleanPattern = Pattern.trim_matches('/').trim_matches('\\');
-        if WildcardMatch(CleanPattern, & FileName) || WildcardMatch(CleanPattern, & PathStr) || PathStr.ends_with(CleanPattern) { return false; }
+        let NormPattern = StripWindowsExtendedPrefix(Pattern).replace('\\', "/");
+        let CleanPattern = NormPattern.trim_end_matches('/');
+        let RelPattern = CleanPattern.trim_start_matches('/');
+        if CleanPattern.is_empty() { continue ; }
+        if WildcardMatch(CleanPattern, & FileName)
+        || WildcardMatch(CleanPattern, & PathStr)
+        || PathStringsEqual( & PathStr, CleanPattern)
+        || ( ! RelPattern.is_empty() && PathEndsWith( & PathStr, & format ! ("/{}", RelPattern)))
+        { return false; }
     }
 
-    let Ext = PathTarget.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let Ext = PathTarget.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
     if Ext == "log" || FileName.to_ascii_lowercase().ends_with(".log") { return false; }
     // 2. Exclude Python file types (whitespace-delimited block semantics are unsupported)
     if PYTHON_EXTENSIONS.iter().any( | & P | P == Ext.as_str()) { return false; }
@@ -264,11 +386,16 @@ fn IsFileEligible(PathTarget: & Path, AllTypes: bool , AllowedExtensions: & [Str
 
 fn NormalizePathSpec(Spec: & str) -> (String, bool)
 {
-    let mut S = Spec.trim().to_string();
+    let mut S = StripWindowsExtendedPrefix(Spec.trim());
     let mut HadTrailingSlash = false;
 
     // Handle Windows command-line quoting where \" was parsed as a literal quote at the end
-    if S.ends_with('"') || S.ends_with('\'') { S.pop(); HadTrailingSlash = true; }
+    #[cfg(windows)]
+    if S.ends_with('"') || S.ends_with('\'')
+    {
+        S.pop();
+        HadTrailingSlash = true;
+    }
 
     if S.ends_with('\\') || S.ends_with('/')
     {
@@ -281,19 +408,91 @@ fn NormalizePathSpec(Spec: & str) -> (String, bool)
 fn FormatFailedEntry(FilePathStr: & str, Lang: & str, Reason: & str) -> String
 { format ! ("File: {}\nLanguage: {}\nReason: {}\n", FilePathStr, Lang, Reason.trim()) }
 
+static TEMP_FILE_COUNTER: AtomicUsize = AtomicUsize:: new (0);
+
+fn SafelyWriteFileWithSourcePerms(FilePath: & Path, Content: & str, SourcePermsRef: Option< & Path>) -> std::io::Result < () >
+{
+    let ResolvedTarget = if fs::symlink_metadata(FilePath).map_or(false, | M | M.file_type().is_symlink())
+    {
+        fs::canonicalize(FilePath).unwrap_or_else(| _ | FilePath.to_path_buf())
+    }
+    else
+    {
+        FilePath.to_path_buf()
+    };
+
+    let ExistingPerms = fs::metadata( & ResolvedTarget)
+        .ok()
+        .map(| M | M.permissions())
+        .or_else(|| SourcePermsRef.and_then(| Src | fs::metadata(Src).ok().map(| M | M.permissions())));
+
+    let ParentDir = match ResolvedTarget.parent()
+    {
+        Some(P) if ! P.as_os_str().is_empty() => P,
+        _ => Path::new ("."),
+    };
+    fs::create_dir_all(ParentDir)?;
+
+    let Pid = std::process::id();
+    let Nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(| D | D.as_nanos())
+        .unwrap_or(0);
+
+    for Attempt in 0..32usize
+    {
+        let Seq = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let TempName = format!(".lafs_tmp_{}_{}_{}_{}", Pid, Nanos, Seq, Attempt);
+        let TempPath = ParentDir.join(TempName);
+
+        match fs::OpenOptions:: new ()
+            .write(true)
+            .create_new(true)
+            .open( & TempPath)
+        {
+            Ok(mut TempFile) =>
+            {
+                let WriteRes = (|| -> io::Result<()>
+                {
+                    TempFile.write_all(Content.as_bytes())?;
+                    TempFile.sync_all()?;
+                    Ok(())
+                })();
+                drop(TempFile);
+
+                if let Err(E) = WriteRes
+                {
+                    let _ = fs::remove_file( & TempPath);
+                    return Err(E);
+                }
+
+                if let Some(Perms) = ExistingPerms
+                {
+                    if let Err(E) = fs::set_permissions( & TempPath, Perms)
+                    {
+                        let _ = fs::remove_file( & TempPath);
+                        return Err(E);
+                    }
+                }
+
+                if let Err(E) = fs::rename( & TempPath, & ResolvedTarget)
+                {
+                    let _ = fs::remove_file( & TempPath);
+                    return Err(E);
+                }
+                return Ok(());
+            }
+            Err(E) if E.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(E) => return Err(E),
+        }
+    }
+
+    Err(io::Error::new (io::ErrorKind::AlreadyExists, "Failed to allocate unique temporary file for atomic write"))
+}
+
 fn SafelyWriteFile(FilePath: & Path, Content: & str) -> std::io::Result < () >
 {
-    use std::io::Write;
-    if let Some(Parent) = FilePath.parent()
-    { if ! Parent.as_os_str().is_empty() && ! Parent.exists() { fs::create_dir_all(Parent)?; } }
-    let mut File = fs::OpenOptions:: new ()
-   .write(true)
-   .create(true)
-   .truncate(true)
-   .open(FilePath)?;
-    File.write_all(Content.as_bytes())?;
-    File.sync_all()?;
-    Ok(())
+    SafelyWriteFileWithSourcePerms(FilePath, Content, None)
 }
 
 fn TransformFileName(FileName: & str, Prefix: Option< & str>, Suffix: Option< & str>) -> String
@@ -312,27 +511,56 @@ fn TransformFileName(FileName: & str, Prefix: Option< & str>, Suffix: Option< & 
     { Some(Ext) => { format ! ("{}{}{}.{}", Pfx, FileStem, Sfx, Ext) } None => { format ! ("{}{}{}", Pfx, FileStem, Sfx) } }
 }
 
+fn MakeRelativeFallback(CleanSource: & str) -> PathBuf
+{
+    let Bytes = CleanSource.as_bytes();
+    let WithoutDrive = if Bytes.len() >= 2 && Bytes[0].is_ascii_alphabetic() && Bytes[1] == b':'
+    { & CleanSource[2..] }
+    else
+    { CleanSource };
+    let Rel = WithoutDrive.trim_start_matches('/');
+    PathBuf::from(Rel)
+}
+
 fn ComputeRelativeSubPath(SourceFilePath: & Path, BaseDirs: & [String]) -> PathBuf
 {
-    let SourceStr = SourceFilePath.to_string_lossy().replace('\\', "/");
+    let SourceStr = NormalizePathForComparison(SourceFilePath);
     let CleanSource = SourceStr.trim_start_matches("./");
 
-    if BaseDirs.len() == 1
+    let mut BestMatch: Option< & str> = None;
+    for BaseDir in BaseDirs
     {
-        let (CleanBase, _) = NormalizePathSpec( & BaseDirs[0]);
+        let (CleanBase, _) = NormalizePathSpec(BaseDir);
         let CleanBaseStr = CleanBase.replace('\\', "/");
         let TrimmedBase = CleanBaseStr.trim_start_matches("./");
-        if ! TrimmedBase.is_empty() && TrimmedBase != "."
+        if TrimmedBase.is_empty() || TrimmedBase == "."
+        { continue ; }
+
+        let PrefixWithSlash = if TrimmedBase.ends_with('/')
+        { TrimmedBase.to_string() }
+        else
+        { format!("{}/", TrimmedBase) };
+
+        if PathStartsWith(CleanSource, & PrefixWithSlash)
         {
-            let PrefixWithSlash = format!("{}/", TrimmedBase);
-            if CleanSource.starts_with( & PrefixWithSlash)
-            { return PathBuf::from( & CleanSource[PrefixWithSlash.len()..]); }
-            if CleanSource == TrimmedBase
-            { if let Some(Name) = SourceFilePath.file_name() { return PathBuf::from(Name); } }
+            let Remainder = & CleanSource[PrefixWithSlash.len()..];
+            if BestMatch.map_or(true, | Prev | Remainder.len() < Prev.len())
+            { BestMatch = Some(Remainder); }
+        }
+        else if PathStringsEqual(CleanSource, TrimmedBase)
+        {
+            if let Some(Name) = SourceFilePath.file_name().and_then(| N | N.to_str())
+            {
+                if BestMatch.is_none()
+                { BestMatch = Some(Name); }
+            }
         }
     }
 
-    PathBuf::from(CleanSource)
+    if let Some(Rel) = BestMatch
+    { return PathBuf::from(Rel); }
+
+    MakeRelativeFallback(CleanSource)
 }
 
 fn ComputeOutputPath
@@ -361,7 +589,9 @@ fn ComputeOutputPath
             let IsExplicitFile = IsSingleFileTarget
             && ! HadTrailingSlash
             && ! DestPath.is_dir()
-            && (DestPath.extension().is_some() || ( ! CleanDest.ends_with('/') && ! CleanDest.ends_with('\\')));
+            && CleanDest != "/"
+            && ! CleanDest.ends_with(":\\")
+            && ! CleanDest.ends_with(":/");
 
             let mut FinalPath = if IsExplicitFile
             {
@@ -387,7 +617,7 @@ fn ComputeOutputPath
                 }
             };
 
-            if FinalPath == SourceFilePath && Prefix.is_none() && Suffix.is_none()
+            if PathsReferToSameFile( & FinalPath, SourceFilePath) && Prefix.is_none() && Suffix.is_none()
             {
                 let FallbackSuffix = Some(".formatted");
                 let SafeFileName = TransformFileName(OrigFileName, Prefix, FallbackSuffix);
@@ -446,18 +676,20 @@ fn AppendFailedEntry(Entry: & str, OutputFailedPath: & Option<String>)
 
 fn MatchesSpecifiedFile(Candidate: & Path, Spec: & str) -> bool
 {
-    let CandidateStr = Candidate.to_string_lossy().replace('\\', "/");
-    let SpecStr = Spec.replace('\\', "/");
+    let CandidateStr = NormalizePathForComparison(Candidate);
+    let SpecStr = StripWindowsExtendedPrefix(Spec).replace('\\', "/");
     let CleanCandidate = CandidateStr.trim_start_matches("./");
     let CleanSpec = SpecStr.trim_start_matches("./");
     let CandidateName = Candidate.file_name().unwrap_or_default().to_string_lossy();
     let SpecName = Path:: new (Spec).file_name().unwrap_or_default().to_string_lossy();
 
-    // 1. Direct or relative path match
-    if CleanCandidate.eq_ignore_ascii_case(CleanSpec) || CleanCandidate.ends_with( & format ! ("/{}", CleanSpec)) { return true; }
+    // 1. Direct or relative path match (respecting OS path case-sensitivity)
+    if PathStringsEqual(CleanCandidate, CleanSpec)
+    || ( ! CleanSpec.starts_with('/') && PathEndsWith(CleanCandidate, & format ! ("/{}", CleanSpec)))
+    { return true; }
 
     // 2. File name match if Spec does not specify directory separators
-    if ! CleanSpec.contains('/') && CandidateName.eq_ignore_ascii_case( & SpecName) { return true; }
+    if ! CleanSpec.contains('/') && PathStringsEqual( & CandidateName, & SpecName) { return true; }
 
     // 3. Wildcard pattern match
     if (Spec.contains('*') || Spec.contains('?')) && (WildcardMatch(CleanSpec, CleanCandidate) || WildcardMatch(CleanSpec, & CandidateName)) { return true; }
@@ -471,7 +703,7 @@ fn MatchesSpecifiedFile(Candidate: & Path, Spec: & str) -> bool
 fn MatchesSpecifiedTarget(Candidate: & Path, Spec: & str) -> bool
 {
     let (CleanSpec, HadTrailingSlash) = NormalizePathSpec(Spec);
-    let CandidateStr = Candidate.to_string_lossy().replace('\\', "/");
+    let CandidateStr = NormalizePathForComparison(Candidate);
     let SpecStr = CleanSpec.replace('\\', "/");
     let CleanCandidate = CandidateStr.trim_start_matches("./");
     let CleanSpecStr = SpecStr.trim_start_matches("./");
@@ -481,13 +713,16 @@ fn MatchesSpecifiedTarget(Candidate: & Path, Spec: & str) -> bool
         // Shallow match: candidate must be directly inside this directory
         if let Some(Parent) = Candidate.parent()
         {
-            let ParentStr = Parent.to_string_lossy().replace('\\', "/");
+            let ParentStr = NormalizePathForComparison(Parent);
             let CleanParent = ParentStr.trim_start_matches("./");
             let ParentName = Parent.file_name().unwrap_or_default().to_string_lossy();
-            if CleanParent.eq_ignore_ascii_case(CleanSpecStr)
-            || CleanParent.ends_with( & format ! ("/{}", CleanSpecStr))
-            || ( ! CleanSpecStr.contains('/') && ParentName.eq_ignore_ascii_case(CleanSpecStr)) { return true; }
-            if let (Ok(CanonParent), Ok(CanonSpec)) = (fs::canonicalize(Parent), fs::canonicalize(Path::new ( & CleanSpec))) { if CanonParent == CanonSpec { return true; } }
+            let EffectiveParent = if CleanParent.is_empty() { "." } else { CleanParent };
+            if PathStringsEqual(EffectiveParent, CleanSpecStr)
+            || ( ! CleanSpecStr.starts_with('/') && PathEndsWith(EffectiveParent, & format ! ("/{}", CleanSpecStr)))
+            || ( ! CleanSpecStr.contains('/') && PathStringsEqual( & ParentName, CleanSpecStr))
+            { return true; }
+            if let (Ok(CanonParent), Ok(CanonSpec)) = (fs::canonicalize(if Parent.as_os_str().is_empty() { Path::new (".") } else { Parent }), fs::canonicalize(Path::new ( & CleanSpec)))
+            { if CanonParent == CanonSpec { return true; } }
         }
         return false;
     }
@@ -497,7 +732,10 @@ fn MatchesSpecifiedTarget(Candidate: & Path, Spec: & str) -> bool
     {
         // Recursive match: candidate is inside SpecPath directory tree
         if let (Ok(CanonCandidate), Ok(CanonSpec)) = (fs::canonicalize(Candidate), fs::canonicalize(SpecPath)) { if CanonCandidate.starts_with( & CanonSpec) { return true; } }
-        if CleanCandidate.starts_with( & format ! ("{}/", CleanSpecStr)) || CleanCandidate.contains( & format ! ("/{}/", CleanSpecStr)) { return true; }
+        let PrefixWithSlash = if CleanSpecStr.ends_with('/') { CleanSpecStr.to_string() } else { format!("{}/", CleanSpecStr) };
+        if PathStartsWith(CleanCandidate, & PrefixWithSlash)
+        || ( ! CleanSpecStr.starts_with('/') && PathContains(CleanCandidate, & format ! ("/{}/", CleanSpecStr)))
+        { return true; }
     }
 
     MatchesSpecifiedFile(Candidate, & CleanSpec)
@@ -505,7 +743,7 @@ fn MatchesSpecifiedTarget(Candidate: & Path, Spec: & str) -> bool
 
 fn IsSpecifiedFileEligible(PathTarget: & Path, AllTypes: bool , AllowedExtensions: & [String], ExcludedPatterns: & [String], ForceLanguage: Source_Language,) -> bool
 {
-    let Ext = PathTarget.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let Ext = PathTarget.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
     let FileName = PathTarget.file_name().unwrap_or_default().to_string_lossy();
     if Ext == "log" || FileName.to_ascii_lowercase().ends_with(".log") { return false; }
 
@@ -516,15 +754,21 @@ fn IsSpecifiedFileEligible(PathTarget: & Path, AllTypes: bool , AllowedExtension
     if PYTHON_EXTENSIONS.iter().any( | & P | P == Ext.as_str()) { return false; }
 
     // 3. Check user exclusion patterns
-    let FileName = PathTarget.file_name().unwrap_or_default().to_string_lossy();
-    let PathStr = PathTarget.to_string_lossy().replace('\\', "/");
+    let PathStr = NormalizePathForComparison(PathTarget);
     for Pattern in ExcludedPatterns
     {
-        let CleanPattern = Pattern.trim_matches('/').trim_matches('\\');
-        if WildcardMatch(CleanPattern, & FileName) || WildcardMatch(CleanPattern, & PathStr) || PathStr.ends_with(CleanPattern) { return false; }
+        let NormPattern = StripWindowsExtendedPrefix(Pattern).replace('\\', "/");
+        let CleanPattern = NormPattern.trim_end_matches('/');
+        let RelPattern = CleanPattern.trim_start_matches('/');
+        if CleanPattern.is_empty() { continue ; }
+        if WildcardMatch(CleanPattern, & FileName)
+        || WildcardMatch(CleanPattern, & PathStr)
+        || PathStringsEqual( & PathStr, CleanPattern)
+        || ( ! RelPattern.is_empty() && PathEndsWith( & PathStr, & format ! ("/{}", RelPattern)))
+        { return false; }
     }
 
-    // 3. Extension filter
+    // 4. Extension filter (extensions remain case-insensitive across all platforms)
     if ! AllowedExtensions.is_empty() { if ! AllowedExtensions.iter().any( | A | A.eq_ignore_ascii_case( & Ext)) { return false; } }
     else if ForceLanguage == Source_Language::Generic && ! AllTypes && ! DEFAULT_SUPPORTED_EXTENSIONS.iter().any( | & S | S == Ext.as_str()) { return false; }
 
@@ -533,29 +777,7 @@ fn IsSpecifiedFileEligible(PathTarget: & Path, AllTypes: bool , AllowedExtension
 
 fn DetectLanguageForFile(FilePathStr: & str, Content: & str) -> Source_Language
 {
-    let ExtLang = Source_Language::FromExtension(FilePathStr);
-    if ExtLang == Source_Language::C && (FilePathStr.ends_with(".h") || FilePathStr.ends_with(".H"))
-    { if IsCppHeaderContent(Content) { return Source_Language::Cpp; } }
-    ExtLang
-}
-
-fn IsCppHeaderContent(Content: & str) -> bool
-{
-    let CheckSlice = if Content.len() > 8192 { & Content[..8192] } else { Content };
-    CheckSlice.contains("-*-C++-*-")
-    || CheckSlice.contains("-*- C++ -*-")
-    || CheckSlice.contains("-*-c++-*-")
-    || CheckSlice.contains("ft=cpp")
-    || CheckSlice.contains("extern \"C++\"")
-    || CheckSlice.contains("namespace ")
-    || CheckSlice.contains("template<")
-    || CheckSlice.contains("template <")
-    || CheckSlice.contains("nullptr")
-    || CheckSlice.contains("constexpr")
-    || CheckSlice.contains("reinterpret_cast<")
-    || CheckSlice.contains("static_cast<")
-    || CheckSlice.contains("dynamic_cast<")
-    || CheckSlice.contains("std::")
+    Source_Language::DetectForPath(Path::new (FilePathStr), Content)
 }
 
 fn CollectFilesShallow(DirPath: & Path, AllTypes: bool , AllowedExtensions: & [String], ExcludedPatterns: & [String], Collected: & mut Vec<String>,)
@@ -565,9 +787,10 @@ fn CollectFilesShallow(DirPath: & Path, AllTypes: bool , AllowedExtensions: & [S
 
     if let Ok(Entries) = fs::read_dir(DirPath)
     {
-        for Entry in Entries.flatten()
+        let mut Paths: Vec<PathBuf> = Entries.flatten().map(| E | E.path()).collect();
+        Paths.sort();
+        for SubPath in Paths
         {
-            let SubPath = Entry.path();
             if SubPath.is_file() { if IsFileEligible( & SubPath, AllTypes, AllowedExtensions, ExcludedPatterns) { Collected.push(SubPath.to_string_lossy().to_string()); } }
         }
     }
@@ -580,9 +803,10 @@ fn CollectFilesRecursively(DirPath: & Path, AllTypes: bool , AllowedExtensions: 
 
     if let Ok(Entries) = fs::read_dir(DirPath)
     {
-        for Entry in Entries.flatten()
+        let mut Paths: Vec<PathBuf> = Entries.flatten().map(| E | E.path()).collect();
+        Paths.sort();
+        for SubPath in Paths
         {
-            let SubPath = Entry.path();
             if SubPath.is_dir()
             {
                 let SubName = SubPath.file_name().unwrap_or_default().to_string_lossy();
@@ -598,16 +822,26 @@ fn CollectFilesRecursively(DirPath: & Path, AllTypes: bool , AllowedExtensions: 
 
 fn ExpandGlobPattern(Pattern: & str, AllTypes: bool , AllowedExtensions: & [String], ExcludedPatterns: & [String], Collected: & mut Vec<String>,)
 {
-    let Normalized = Pattern.replace('\\', "/");
-    let (DirPart, FilePattern) = if let Some(SlashIdx) = Normalized.rfind('/') { ( & Normalized[..SlashIdx], & Normalized[SlashIdx + 1..]) }
+    let Normalized = StripWindowsExtendedPrefix(Pattern).replace('\\', "/");
+    let (DirPart, FilePattern) = if let Some(SlashIdx) = Normalized.rfind('/')
+    {
+        let DirSlice = if SlashIdx == 0
+        { "/" }
+        else if SlashIdx == 2 && Normalized.as_bytes().get(1) == Some( & b':')
+        { & Normalized[..=SlashIdx] }
+        else
+        { & Normalized[..SlashIdx] };
+        (DirSlice, & Normalized[SlashIdx + 1..])
+    }
     else { (".", Normalized.as_str()) };
 
     let DirPath = Path:: new (DirPart);
     if let Ok(Entries) = fs::read_dir(DirPath)
     {
-        for Entry in Entries.flatten()
+        let mut Paths: Vec<PathBuf> = Entries.flatten().map(| E | E.path()).collect();
+        Paths.sort();
+        for P in Paths
         {
-            let P = Entry.path();
             if P.is_file()
             {
                 if let Some(FileName) = P.file_name().and_then( | N | N.to_str())
@@ -822,21 +1056,11 @@ fn Main()
                 I += 1;
                 if I < Args.len()
                 {
-                    let LangStr = Args[I].to_lowercase();
-                    Config.Language = match LangStr.as_str()
-                    {
-                        "c" => Source_Language::C, "cpp" | "c++" => Source_Language::Cpp, "cs" | "csharp" | "c#" => Source_Language::CSharp, "js" | "javascript" => Source_Language::JavaScript, "ts" | "typescript" => Source_Language::TypeScript, "jsx" => Source_Language::Jsx, "tsx" => Source_Language::Tsx, "sh" | "shell" | "bash" | "zsh" | "ksh" => Source_Language::Shell, "go" => Source_Language::Go, "php" | "phtml" => Source_Language::Php, "polyglot" | "html" | "htm" | "xhtml" | "vue" | "svelte" => Source_Language::Html, "css" | "scss" | "less" => Source_Language::Css, "rs" | "rust" => Source_Language::Rust, "bat" | "cmd" => Source_Language::Batch, "toml" => Source_Language::Toml, "cargo-lock" | "cargolock" | "lock" => Source_Language::CargoLock, "dart" | "flutter" => Source_Language::Dart, "md" | "markdown" => Source_Language::Markdown, "typ" | "typst" => Source_Language::Typst, "kt" | "kotlin" | "kotlin-allman" | "kt-allman" | "kotlin-v1" | "kt-v1" =>
-                        {
-                            Config.Kotlin_Style = Kotlin_Style::Allman;
-                            Source_Language::Kotlin
-                        },
-                        "kt-official" | "kotlin-official" | "kotlin-v2" | "kt-v2" =>
-                        {
-                            Config.Kotlin_Style = Kotlin_Style::Official;
-                            Source_Language::KotlinOfficial
-                        },
-                        _ => Source_Language::Generic,
-                    };
+                    Config.Language = Source_Language::FromName( & Args[I]).unwrap_or(Source_Language::Generic);
+                    if Config.Language == Source_Language::KotlinOfficial
+                    { Config.Kotlin_Style = Kotlin_Style::Official; }
+                    else if Config.Language == Source_Language::Kotlin
+                    { Config.Kotlin_Style = Kotlin_Style::Allman; }
                 }
             }
             "--kotlin-version" | "-kv" =>
@@ -1086,7 +1310,7 @@ fn Main()
         let mut Buffer = String:: new ();
         if io::stdin().read_to_string( & mut Buffer).is_ok()
         {
-            if let Some(VirtPath) = StdinVirtualPath { Config.Language = Source_Language::FromExtension( & VirtPath); }
+            if let Some(VirtPath) = StdinVirtualPath { Config.Language = Source_Language::DetectForPath(Path::new ( & VirtPath), & Buffer); }
 
             match Source_Formatter::Format( & Buffer, & Config)
             {
@@ -1329,9 +1553,9 @@ fn Main()
                         else if Verbose { Logger.Println( & format ! ("Clean: {}", FilePathStr)); }
                     }
                     else if OutputToStdout { print ! ("{}", Formatted); }
-                    else if DestPath != FilePath
+                    else if ! PathsReferToSameFile( & DestPath, FilePath)
                     {
-                        if let Err(E) = SafelyWriteFile( & DestPath, & Formatted)
+                        if let Err(E) = SafelyWriteFileWithSourcePerms( & DestPath, & Formatted, Some(FilePath))
                         {
                             Logger.Eprintln( & format ! ("Failed to save output file {}: {}", DestPath.display(), E));
                             ErrorCount.fetch_add(1, Ordering::Relaxed);
@@ -1439,9 +1663,9 @@ fn Main()
                                 Ok(Formatted) =>
                                 {
                                     let IsAlreadyFormatted = Formatted == FileContent;
-                                    if DestPath != FilePath
+                                    if ! PathsReferToSameFile( & DestPath, FilePath)
                                     {
-                                        if let Err(E) = SafelyWriteFile( & DestPath, & Formatted)
+                                        if let Err(E) = SafelyWriteFileWithSourcePerms( & DestPath, & Formatted, Some(FilePath))
                                         {
                                             WorkerLogger.Eprintln( & format ! ("Failed to save output file {}: {}", DestPath.display(), E));
                                             WorkerErrorCount.fetch_add(1, Ordering::Relaxed);
@@ -1679,14 +1903,99 @@ mod Tests
    #[test]
     fn Test_Normalize_Path_Spec()
     {
-        assert_eq!(NormalizePathSpec("E:\\Typst\\scratch\\"),("E:\\Typst\\scratch".to_string(), true));
-        assert_eq!(NormalizePathSpec("E:\\Typst\\scratch/"),("E:\\Typst\\scratch".to_string(), true));
-        assert_eq!(NormalizePathSpec("E:\\Typst\\scratch\""),("E:\\Typst\\scratch".to_string(), true));
-        assert_eq!(NormalizePathSpec("E:\\Typst\\scratch"),("E:\\Typst\\scratch".to_string(), false));
+        assert_eq!(NormalizePathSpec("C:\\work\\scratch\\"),("C:\\work\\scratch".to_string(), true));
+        assert_eq!(NormalizePathSpec("C:\\work\\scratch/"),("C:\\work\\scratch".to_string(), true));
+        assert_eq!(NormalizePathSpec("C:\\work\\scratch"),("C:\\work\\scratch".to_string(), false));
+        assert_eq!(NormalizePathSpec("/Users/dev/scratch/"),("/Users/dev/scratch".to_string(), true));
+        assert_eq!(NormalizePathSpec("/home/dev/scratch"),("/home/dev/scratch".to_string(), false));
+        assert_eq!(NormalizePathSpec("/"),("/".to_string(), true));
+        assert_eq!(NormalizePathSpec("///"),("/".to_string(), true));
         assert_eq!(NormalizePathSpec("scratch/"),("scratch".to_string(), true));
         assert_eq!(NormalizePathSpec("scratch\\"),("scratch".to_string(), true));
         assert_eq!(NormalizePathSpec("scratch"),("scratch".to_string(), false));
         assert_eq!(NormalizePathSpec("sample.c"),("sample.c".to_string(), false));
+
+        #[cfg(windows)]
+        {
+            assert_eq!(NormalizePathSpec("C:\\work\\scratch\""),("C:\\work\\scratch".to_string(), true));
+            assert_eq!(NormalizePathSpec("\\\\?\\C:\\work\\scratch\\"),("C:\\work\\scratch".to_string(), true));
+        }
+    }
+
+   #[test]
+    fn Test_Strip_Windows_Extended_Prefix_Platform_Logic()
+    {
+        assert_eq!(StripWindowsExtendedPrefixWithOs("\\\\?\\C:\\work\\file.rs", true), "C:\\work\\file.rs");
+        assert_eq!(StripWindowsExtendedPrefixWithOs("\\\\?\\UNC\\server\\share\\file.rs", true), "\\\\server\\share\\file.rs");
+        assert_eq!(StripWindowsExtendedPrefixWithOs("\\\\?\\C:\\work\\file.rs", false), "\\\\?\\C:\\work\\file.rs");
+        assert_eq!(StripWindowsExtendedPrefixWithOs("/Users/dev/file.rs", true), "/Users/dev/file.rs");
+        assert_eq!(StripWindowsExtendedPrefixWithOs("/home/dev/file.rs", false), "/home/dev/file.rs");
+    }
+
+   #[test]
+    fn Test_Posix_And_Windows_Output_Path_Isolation()
+    {
+        // Single POSIX directory target
+        let OutPosix1 = ComputeOutputPath(Path::new ("/Users/dev/proj/src/main.rs"), Some("/Users/dev/proj/dist"), None, None, & ["/Users/dev/proj/src".to_string()], false);
+        assert_eq!(OutPosix1, PathBuf::from("/Users/dev/proj/dist/main.rs"));
+
+        // Multiple POSIX base directories must never overwrite DestPath via absolute RelParent
+        let OutPosixMulti = ComputeOutputPath(Path::new ("/home/dev/proj/src/lib.rs"), Some("/home/dev/proj/out"), None, None, & ["/home/dev/proj/src".to_string(), "/home/dev/proj/tests".to_string()], false);
+        assert_eq!(OutPosixMulti, PathBuf::from("/home/dev/proj/out/lib.rs"));
+
+        // Unmatched absolute source path must still land inside DestPath
+        let OutFallback = ComputeOutputPath(Path::new ("/var/tmp/other/file.rs"), Some("/tmp/dest"), None, None, & ["/home/dev/proj".to_string()], false);
+        assert_eq!(OutFallback, PathBuf::from("/tmp/dest/var/tmp/other/file.rs"));
+    }
+
+   #[test]
+    fn Test_Case_Sensitivity_Cross_Platform()
+    {
+        let EmptyExcludes: Vec<String> = Vec:: new ();
+        // Extensions remain case-insensitive on all OSes
+        assert!(IsFileEligible(Path::new ("Main.RS"), false, & vec!["rs".to_string()], & EmptyExcludes));
+        assert!(IsFileEligible(Path::new ("Doc.TYP"), false, & vec!["typ".to_string()], & EmptyExcludes));
+
+        // File path matching respects Linux/POSIX case sensitivity vs Windows case insensitivity
+        if cfg!(windows)
+        {
+            assert!(MatchesSpecifiedFile(Path::new ("src/Main.rs"), "src/main.rs"));
+            assert!(WildcardMatch("*.RS", "main.rs"));
+        }
+        else
+        {
+            assert!( ! MatchesSpecifiedFile(Path::new ("src/Main.rs"), "src/main.rs"));
+            assert!( ! WildcardMatch("*.RS", "main.rs"));
+            assert!(MatchesSpecifiedFile(Path::new ("src/Main.rs"), "src/Main.rs"));
+        }
+    }
+
+   #[test]
+    fn Test_Ansi_Color_Gating()
+    {
+        assert!( ! ShouldUseAnsiColorWithEnv(false, None, None));
+        assert!( ! ShouldUseAnsiColorWithEnv(true, Some(std::ffi::OsStr::new ("1")), None));
+        assert!(ShouldUseAnsiColorWithEnv(true, Some(std::ffi::OsStr::new ("")), None));
+        assert!( ! ShouldUseAnsiColorWithEnv(true, None, Some(std::ffi::OsStr::new ("dumb"))));
+        assert!(ShouldUseAnsiColorWithEnv(true, None, Some(std::ffi::OsStr::new ("xterm-256color"))));
+    }
+
+   #[cfg(unix)]
+   #[test]
+    fn Test_Safely_Write_File_Preserves_Unix_Permissions()
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let TempBase = std::env::temp_dir().join(format!("lafs_perm_test_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir_all( & TempBase).unwrap();
+        let ScriptPath = TempBase.join("run.sh");
+        fs::write( & ScriptPath, "#!/bin/sh\necho old\n").unwrap();
+        fs::set_permissions( & ScriptPath, fs::Permissions::from_mode(0o755)).unwrap();
+
+        SafelyWriteFile( & ScriptPath, "#!/bin/sh\necho new\n").unwrap();
+        let Mode = fs::metadata( & ScriptPath).unwrap().permissions().mode() & 0o777;
+        assert_eq!(Mode, 0o755, "In-place atomic write must preserve Unix 0o755 executable permissions");
+        assert_eq!(fs::read_to_string( & ScriptPath).unwrap(), "#!/bin/sh\necho new\n");
+        let _ = fs::remove_dir_all( & TempBase);
     }
 
    #[test]
@@ -1739,6 +2048,8 @@ mod Tests
         assert_eq!(ParseFailedLine("C:\\path\\nonexistent.rs (Not Found) Reason: Specified file or directory not found"), Some("C:\\path\\nonexistent.rs"));
         assert_eq!(ParseFailedLine("File: C:\\path\\cross_compile.rs"), Some("C:\\path\\cross_compile.rs"));
         assert_eq!(ParseFailedLine("File: C:\\path\\cross_compile.rs (rs)"), Some("C:\\path\\cross_compile.rs"));
+        assert_eq!(ParseFailedLine("/Users/dev/project/main.rs (rs) Reason: Safety Gate Failed"), Some("/Users/dev/project/main.rs"));
+        assert_eq!(ParseFailedLine("File: /home/dev/project/script.sh"), Some("/home/dev/project/script.sh"));
         assert_eq!(ParseFailedLine("Language: rs"), None);
         assert_eq!(ParseFailedLine("Reason: Token mismatch"), None);
         assert_eq!(ParseFailedLine("   \n"), None);

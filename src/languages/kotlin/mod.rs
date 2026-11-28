@@ -7,6 +7,8 @@ impl Kotlin_Formatter
 {
     pub fn Format(Source: & str, Config: & Config_Settings) -> Result<String, String>
     {
+        let Normalized = crate::types::NormalizeLineEndings(Source);
+        let Source = Normalized.as_ref();
         let EffectiveStyle = if Config.Language == Source_Language::KotlinOfficial { Kotlin_Style::Official }
         else { Config.Kotlin_Style };
 
@@ -563,7 +565,7 @@ impl <'a> Kotlin_Lexer<'a>
     fn ScanLineComment( & mut self) -> String
     {
         let mut Result = String:: new ();
-        while let Some(Ch) = self.Peek() { if Ch == '\n' { break ; } Result.push(self.Advance().unwrap()); }
+        while let Some(Ch) = self.Peek() { if Ch == '\n' || Ch == '\r' { break ; } Result.push(self.Advance().unwrap()); }
         Result
     }
 
@@ -1521,7 +1523,11 @@ pub fn VerifyKotlinTokenEquivalence(OriginalSource: & str, FormattedSource: & st
         );
     }
 
-    for (Index, (Orig, Form)) in OrigSignificant.iter().zip(FormSignificant.iter()).enumerate() { if Orig != Form { return Err(format ! ("E_VERIFY(V1): Safety Gate Failed: Token #{} mismatch! (Expected '{}', Got '{}')", Index, Orig, Form)); } }
+    for (Index, (Orig, Form)) in OrigSignificant.iter().zip(FormSignificant.iter()).enumerate()
+    {
+        if crate::types::NormalizeLineEndings(Orig.trim_end()) != crate::types::NormalizeLineEndings(Form.trim_end())
+        { return Err(format ! ("E_VERIFY(V1): Safety Gate Failed: Token #{} mismatch! (Expected '{}', Got '{}')", Index, Orig, Form)); }
+    }
 
     Ok(())
 }

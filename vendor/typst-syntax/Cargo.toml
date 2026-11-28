@@ -1,0 +1,29 @@
+[package]
+name = "typst-syntax"
+description = "Parser and syntax tree for Typst."
+version = "0.15.1"
+rust-version = "1.92"
+authors = ["The Typst Project Developers"]
+edition = "2024"
+homepage = "https://typst.app"
+repository = "https://github.com/typst/typst"
+license = "Apache-2.0"
+categories = ["compilers"]
+keywords = ["typst"]
+readme = "README.md"
+
+[dependencies]
+typst-utils = { path = "../typst-utils", version = "0.15.1", default-features = false }
+ecow = { version = "0.2.6", features = ["serde"] }
+rustc-hash = "2.1"
+serde = { version = "1.0.184", features = ["derive"] }
+toml = { version = "0.8", default-features = false, features = ["parse", "display"] }
+unicode-ident = "1.0"
+unicode-math-class = "0.1"
+unicode-script = "0.5"
+unicode-segmentation = "1"
+unscanny = "0.1"
+
+[features]
+default = []
+timing = []

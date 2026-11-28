@@ -2,7 +2,13 @@
 
 use typst_syntax:: { LinkedNode, SyntaxKind, SyntaxMode, SyntaxNode, ast, ast::AstNode };
 
-use crate::languages::typst::regime:: { IsVerbatimLeafOrAtom };
+use crate::languages::typst::regime::
+{
+    ExtractFormattableTypstRawBlock,
+    IsVerbatimLeafOrAtom,
+    ParseTypstRawBody,
+    Typst_Raw_Parse_Mode,
+};
 
 /// Gate 1: Verify the formatted Typst text parses with zero syntax errors.
 pub fn VerifyParseValidity(Formatted: & str) -> Result<(), String>
@@ -46,6 +52,26 @@ pub fn VerifySemanticEquivalence(Original: & str, Formatted: & str) -> Result<()
     let FormRoot = typst_syntax::parse(Formatted);
 
     CompareSubtrees( & OrigRoot, & FormRoot, SyntaxMode::Markup, "root")
+}
+
+/// Verifies Gate 1 (parse validity) and Gate 2 (semantic CST equivalence) for a
+/// formatted Typst raw block body against its original dedented body.
+pub fn VerifyRawInnerParseAndEquivalence(OrigBody: & str, FormBody: & str, RawMode: Typst_Raw_Parse_Mode) -> Result<(), String>
+{
+    let FormRoot = ParseTypstRawBody(FormBody, RawMode);
+    let (Errors, _) = FormRoot.errors_and_warnings();
+    if FormRoot.diagnosis().errors || ! Errors.is_empty()
+    {
+        return Err("E_VERIFY(TYPST_RAW_G1): Formatted raw body has parse error(s)".to_string());
+    }
+
+    let OrigRoot = ParseTypstRawBody(OrigBody, RawMode);
+    let Mode = match RawMode
+    {
+        Typst_Raw_Parse_Mode::Markup => SyntaxMode::Markup,
+        Typst_Raw_Parse_Mode::Code => SyntaxMode::Code,
+    };
+    CompareSubtrees( & OrigRoot, & FormRoot, Mode, "raw")
 }
 
 /// Gate 3: Verify strict byte-for-byte idempotence.
@@ -101,11 +127,16 @@ fn CompareSubtrees(Orig: & SyntaxNode, Form: & SyntaxNode, Mode: SyntaxMode, Pat
 
     let Kind = Orig.kind();
 
+    if Kind == SyntaxKind::Raw
+    {
+        return VerifyRawSubtreeEquivalence(Orig, Form, Path);
+    }
+
     if IsVerbatimLeafOrAtom(Kind)
     {
         let OrigText = Orig.full_text();
         let FormText = Form.full_text();
-        if OrigText != FormText
+        if crate::types::NormalizeLineEndings(OrigText.as_str()) != crate::types::NormalizeLineEndings(FormText.as_str())
         {
             return Err
             (
@@ -160,7 +191,7 @@ fn CompareSubtrees(Orig: & SyntaxNode, Form: & SyntaxNode, Mode: SyntaxMode, Pat
     {
         if Kind != SyntaxKind::SpaceNoNewline && Kind != SyntaxKind::SpaceWithNewline && Kind != SyntaxKind::Parbreak
         {
-            if Orig.leaf_text() != Form.leaf_text()
+            if crate::types::NormalizeLineEndings(Orig.leaf_text().as_str()) != crate::types::NormalizeLineEndings(Form.leaf_text().as_str())
             {
                 return Err
                 (
@@ -198,6 +229,64 @@ fn CompareSubtrees(Orig: & SyntaxNode, Form: & SyntaxNode, Mode: SyntaxMode, Pat
     }
 
     Ok(())
+}
+
+fn VerifyRawSubtreeEquivalence(Orig: & SyntaxNode, Form: & SyntaxNode, Path: & str) -> Result<(), String>
+{
+    match (ExtractFormattableTypstRawBlock(Orig), ExtractFormattableTypstRawBlock(Form))
+    {
+        (Some(OrigBlock), Some(FormBlock)) =>
+        {
+            if OrigBlock.Delim != FormBlock.Delim
+            {
+                return Err
+                (
+                    format!
+                    (
+                        "E_VERIFY(TYPST_G2): Raw delimiter mismatch at {}: expected {:?}, got {:?}",
+                        Path, OrigBlock.Delim, FormBlock.Delim
+                    )
+                );
+            }
+            if OrigBlock.Lang != FormBlock.Lang
+            {
+                return Err
+                (
+                    format!
+                    (
+                        "E_VERIFY(TYPST_G2): Raw lang tag mismatch at {}: expected {:?}, got {:?}",
+                        Path, OrigBlock.Lang, FormBlock.Lang
+                    )
+                );
+            }
+            let OrigInner = ParseTypstRawBody( & OrigBlock.Dedented_Body, OrigBlock.Parse_Mode);
+            let FormInner = ParseTypstRawBody( & FormBlock.Dedented_Body, FormBlock.Parse_Mode);
+            let InnerMode = match OrigBlock.Parse_Mode
+            {
+                Typst_Raw_Parse_Mode::Markup => SyntaxMode::Markup,
+                Typst_Raw_Parse_Mode::Code => SyntaxMode::Code,
+            };
+            let SubPath = format!("{}[raw:{}]", Path, OrigBlock.Lang);
+            CompareSubtrees( & OrigInner, & FormInner, InnerMode, & SubPath)
+        }
+        _ =>
+        {
+            let OrigText = Orig.full_text();
+            let FormText = Form.full_text();
+            if crate::types::NormalizeLineEndings(OrigText.as_str()) != crate::types::NormalizeLineEndings(FormText.as_str())
+            {
+                return Err
+                (
+                    format!
+                    (
+                        "E_VERIFY(TYPST_G2): Verbatim token mismatch for Raw at {}: expected {:?}, got {:?}",
+                        Path, TruncatePreview( & OrigText), TruncatePreview( & FormText)
+                    )
+                );
+            }
+            Ok(())
+        }
+    }
 }
 
 fn ContentEdgeSpaceFlags(ContentNode: & SyntaxNode) -> (bool, bool)
@@ -398,7 +487,7 @@ pub fn VerifyLafsCompliance(Source: & str) -> Result<(), String>
     let Root = typst_syntax::parse(Source);
     let Linked = LinkedNode::new( & Root);
     let LineMap = LineIndex::New(Source);
-    CheckLafsNode( & Linked, Source, & LineMap, false, false, false)
+    CheckLafsNode( & Linked, Source, & LineMap, false, false, false, false)
 }
 
 struct LineIndex
@@ -450,6 +539,7 @@ fn CheckLafsNode
     Atomic: bool,
     HashAtLineStart: bool,
     InsideParens: bool,
+    InControlHeader: bool,
 )
 -> Result<(), String>
 {
@@ -469,7 +559,7 @@ fn CheckLafsNode
             {
                 let IsValidOpen = matches!(Open.kind(), SyntaxKind::LeftBrace | SyntaxKind::LeftParen);
                 let IsValidClose = matches!(Close.kind(), SyntaxKind::RightBrace | SyntaxKind::RightParen);
-                if IsValidOpen && IsValidClose && IsContainerDetachable(Node, Atomic, HashAtLineStart, InsideParens, Source)
+                if IsValidOpen && IsValidClose && IsContainerDetachable(Node, Atomic, HashAtLineStart, InsideParens, InControlHeader, Source)
                 {
                     VerifyPairGeometry(Open, Close, Node, Source, Lines)?;
                 }
@@ -482,34 +572,67 @@ fn CheckLafsNode
             {
                 if let Some(Close) = Children.iter().rev().find(| C | C.kind() == SyntaxKind::RightParen)
                 {
-                    if IsContainerDetachable(Node, Atomic, HashAtLineStart, InsideParens, Source)
+                    if IsContainerDetachable(Node, Atomic, HashAtLineStart, InsideParens, InControlHeader, Source)
                     {
                         VerifyPairGeometry(Open, Close, Node, Source, Lines)?;
                     }
                 }
             }
         }
+        SyntaxKind::Raw =>
+        {
+            if let Some(Block) = ExtractFormattableTypstRawBlock(Node.get())
+            {
+                let InnerRoot = ParseTypstRawBody( & Block.Dedented_Body, Block.Parse_Mode);
+                let InnerLinked = LinkedNode::new( & InnerRoot);
+                let InnerLines = LineIndex::New( & Block.Dedented_Body);
+                CheckLafsNode( & InnerLinked, & Block.Dedented_Body, & InnerLines, false, false, false, false)?;
+            }
+        }
         _ => {}
     }
 
-    // Recurse into children with exact context propagation.
+    // Recurse into children with exact context propagation matching `emitter.rs` and `parser.rs`.
     let Children: Vec<LinkedNode<'_>> = Node.children().collect();
-    let ChildInsideParens = InsideParens || matches!
+    let ChildInsideParens = if Kind == SyntaxKind::CodeBlock
+    {
+        false
+    }
+    else
+    {
+        InsideParens || matches!
+        (
+            Kind,
+            SyntaxKind::Parenthesized
+            | SyntaxKind::Array
+            | SyntaxKind::Dict
+            | SyntaxKind::Args
+            | SyntaxKind::Params
+            | SyntaxKind::Destructuring
+        )
+    };
+
+    let CanIntroduceHashTarget = matches!(Kind, SyntaxKind::Markup | SyntaxKind::Math | SyntaxKind::MathArgs);
+    let PropagateAtomicThroughExpr = matches!(Kind, SyntaxKind::FuncCall | SyntaxKind::FieldAccess | SyntaxKind::Contextual);
+    let EffectiveParentInHeader = if matches!
     (
         Kind,
-        SyntaxKind::Parenthesized
+        SyntaxKind::CodeBlock
+        | SyntaxKind::ContentBlock
+        | SyntaxKind::Parenthesized
         | SyntaxKind::Array
         | SyntaxKind::Dict
         | SyntaxKind::Args
         | SyntaxKind::Params
         | SyntaxKind::Destructuring
-    );
-
-    let CanIntroduceHashTarget = matches!(Kind, SyntaxKind::Markup | SyntaxKind::Math | SyntaxKind::MathArgs);
-    let PropagateAtomicThroughExpr = matches!(Kind, SyntaxKind::FuncCall | SyntaxKind::FieldAccess);
+    )
+    { false }
+    else
+    { InControlHeader };
 
     let mut NextAtomic = false;
     let mut NextHashLineStart = false;
+    let mut CtrlStage = 0u8;
     for Child in & Children
     {
         let CKind = Child.kind();
@@ -523,119 +646,117 @@ fn CheckLafsNode
             continue;
         }
 
-        let (ChildAtomic, ChildHashLineStart) = if NextAtomic && ! CKind.is_trivia()
+        let ChildInHeader = ControlChildInHeader(Kind, EffectiveParentInHeader, & mut CtrlStage, CKind);
+
+        let (ChildAtomic, ChildHashLineStart, ChildParens) = if NextAtomic && ! CKind.is_trivia()
         {
             NextAtomic = false;
-            (true, NextHashLineStart)
+            (true, NextHashLineStart, false)
         }
         else if PropagateAtomicThroughExpr
         {
-            (Atomic, HashAtLineStart)
+            (Atomic, HashAtLineStart, ChildInsideParens)
         }
         else
         {
-            (false, false)
+            (false, false, ChildInsideParens)
         };
 
-        let ChildParens = if ChildAtomic || matches!(CKind, SyntaxKind::CodeBlock | SyntaxKind::Code | SyntaxKind::Markup | SyntaxKind::ContentBlock | SyntaxKind::Equation | SyntaxKind::Math)
-        {
-            false
-        }
-        else if PropagateAtomicThroughExpr
-        {
-            InsideParens
-        }
-        else
-        {
-            ChildInsideParens
-        };
-
-        CheckLafsNode(Child, Source, Lines, ChildAtomic, ChildHashLineStart, ChildParens)?;
+        CheckLafsNode(Child, Source, Lines, ChildAtomic, ChildHashLineStart, ChildParens, ChildInHeader)?;
     }
 
     Ok(())
 }
 
-fn IsInControlHeader(Node: & LinkedNode<'_>) -> bool
+fn ControlChildInHeader(ParentKind: SyntaxKind, ParentInHeader: bool, Stage: & mut u8, ChildKind: SyntaxKind) -> bool
 {
-    let Some(mut Curr) = Node.parent().cloned()
-    else
-    { return false; };
-
-    let mut Child = Node.clone();
-    loop
+    if ChildKind.is_trivia()
     {
-        match Curr.kind()
-        {
-            SyntaxKind::Conditional | SyntaxKind::WhileLoop | SyntaxKind::ForLoop =>
-            {
-                // In Control nodes, only the final block (or an `else` conditional/block) may detach at top level.
-                // Conditions, `for` patterns, and `for` iterables must keep opening `(` attached.
-                let ChildOffset = Child.offset();
-                let IsBodyOrElse = Curr
-                    .children()
-                    .filter(| C | matches!(C.kind(), SyntaxKind::CodeBlock | SyntaxKind::ContentBlock | SyntaxKind::Conditional))
-                    .any(| C | C.offset() == ChildOffset && ! IsBeforeInOrFirstCond( & Curr, & C));
-                return ! IsBodyOrElse;
-            }
-            SyntaxKind::Args
-            | SyntaxKind::Parenthesized
-            | SyntaxKind::Array
-            | SyntaxKind::Dict
-            | SyntaxKind::CodeBlock
-            | SyntaxKind::Code
-            | SyntaxKind::Markup
-            | SyntaxKind::ContentBlock
-            | SyntaxKind::LetBinding => return false,
-            _ =>
-            {
-                Child = Curr.clone();
-                let Some(P) = Curr.parent().cloned()
-                else
-                { return false; };
-                Curr = P;
-            }
-        }
-    }
-}
-
-fn IsBeforeInOrFirstCond(Ctrl: & LinkedNode<'_>, Node: & LinkedNode<'_>) -> bool
-{
-    let Kind = Ctrl.kind();
-    let Offset = Node.offset();
-    if Kind == SyntaxKind::ForLoop
-    {
-        if let Some(InTok) = Ctrl.children().find(| C | C.kind() == SyntaxKind::In)
-        {
-            // Anything at or before `In`, OR before the first body after `In`...
-            // Notice: in `for x in iter { body }`, `iter` could itself be a CodeBlock? Almost never, but safe!
-            if Offset < InTok.offset()
-            { return true; }
-            let FirstNonTriviaAfterIn = Ctrl
-                .children()
-                .filter(| C | C.offset() > InTok.offset() && ! C.kind().is_trivia())
-                .next();
-            if FirstNonTriviaAfterIn.is_some_and(| F | F.offset() == Offset)
-            { return true; }
-        }
         return false;
     }
 
-    // For Conditional and WhileLoop, the first non-trivia expr after `If`/`While` is the condition.
-    let FirstKeyword = Ctrl.children().find(| C | matches!(C.kind(), SyntaxKind::If | SyntaxKind::While));
-    if let Some(Kw) = FirstKeyword
+    match ParentKind
     {
-        let FirstExprAfterKw = Ctrl
-            .children()
-            .filter(| C | C.offset() > Kw.offset() && ! C.kind().is_trivia())
-            .next();
-        if FirstExprAfterKw.is_some_and(| F | F.offset() == Offset)
-        { return true; }
+        SyntaxKind::Conditional =>
+        {
+            if * Stage == 0
+            {
+                if ChildKind == SyntaxKind::If
+                { * Stage = 1; }
+                false
+            }
+            else if * Stage == 1
+            {
+                * Stage = 2;
+                true
+            }
+            else
+            {
+                false
+            }
+        }
+        SyntaxKind::WhileLoop =>
+        {
+            if * Stage == 0
+            {
+                if ChildKind == SyntaxKind::While
+                { * Stage = 1; }
+                false
+            }
+            else if * Stage == 1
+            {
+                * Stage = 2;
+                true
+            }
+            else
+            {
+                false
+            }
+        }
+        SyntaxKind::ForLoop =>
+        {
+            if * Stage == 0
+            {
+                if ChildKind == SyntaxKind::For
+                { * Stage = 1; }
+                false
+            }
+            else if * Stage == 1
+            {
+                if ChildKind == SyntaxKind::In
+                {
+                    * Stage = 2;
+                    false
+                }
+                else
+                {
+                    true
+                }
+            }
+            else if * Stage == 2
+            {
+                * Stage = 3;
+                true
+            }
+            else
+            {
+                false
+            }
+        }
+        _ => ParentInHeader,
     }
-    false
 }
 
-fn IsContainerDetachable(Node: & LinkedNode<'_>, Atomic: bool, HashAtLineStart: bool, InsideParens: bool, Source: & str) -> bool
+fn IsContainerDetachable
+(
+    Node: & LinkedNode<'_>,
+    Atomic: bool,
+    HashAtLineStart: bool,
+    InsideParens: bool,
+    InControlHeader: bool,
+    Source: & str,
+)
+-> bool
 {
     let Some(Parent) = Node.parent()
     else
@@ -644,7 +765,7 @@ fn IsContainerDetachable(Node: & LinkedNode<'_>, Atomic: bool, HashAtLineStart: 
     let Kind = Node.kind();
     let PK = Parent.kind();
 
-    if ! InsideParens && IsInControlHeader(Node)
+    if InControlHeader && ! InsideParens
     {
         return false;
     }
@@ -668,7 +789,7 @@ fn IsContainerDetachable(Node: & LinkedNode<'_>, Atomic: bool, HashAtLineStart: 
             if InsideParens
             { return true; }
 
-            // Check if FuncCall is at statement start or direct RHS of newline `let`.
+            // Check if FuncCall is at statement start, newline `let`, or `context` body.
             return IsFuncCallAtStmtStart(Parent, Source);
         }
         // SetRule `set target\n(...)` is always detachable.
@@ -698,7 +819,7 @@ fn IsFuncCallAtStmtStart(CallNode: & LinkedNode<'_>, Source: & str) -> bool
 
     match Grand.kind()
     {
-        SyntaxKind::Code | SyntaxKind::Markup | SyntaxKind::Math => true,
+        SyntaxKind::Code | SyntaxKind::Markup | SyntaxKind::Math | SyntaxKind::Contextual => true,
         SyntaxKind::LetBinding =>
         {
             // Detached only if `=` had a newline before RHS (`rhs_on_newline`).

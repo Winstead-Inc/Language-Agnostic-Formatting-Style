@@ -7,6 +7,8 @@ impl JS_TS_Formatter
 {
     pub fn Format(Source: & str, Config: & Config_Settings) -> Result<String, String>
     {
+        let Normalized = crate::types::NormalizeLineEndings(Source);
+        let Source = Normalized.as_ref();
         let mut Lexer = JS_Lexer::New(Source, Config.Language);
         let Tokens = Lexer.TokenizeAll();
 
@@ -117,12 +119,12 @@ impl <'a> JS_Lexer<'a>
             // 2.5 JSX Text Mode (Container Matching Law L6c)
             if self.JSX_Element_Depth > 0 && self.In_JSX_Tag_Header == 0 && ! self.In_JSX_Closing_Tag && self.JSX_Child_Brace_Depth == 0
             {
-                if Ch != '<' && Ch != '{' && Ch != '\n' && Ch != '>'
+                if Ch != '<' && Ch != '{' && Ch != '\n' && Ch != '\r' && Ch != '>'
                 {
                     let mut Text = String:: new ();
                     while let Some(C) = self.Peek()
                     {
-                        if C == '<' || C == '{' || C == '\n' || C == '>' { break ; }
+                        if C == '<' || C == '{' || C == '\n' || C == '\r' || C == '>' { break ; }
                         Text.push(self.Advance().unwrap());
                     }
                     if ! Text.is_empty()
@@ -523,7 +525,7 @@ impl <'a> JS_Lexer<'a>
     fn ScanLineComment( & mut self) -> String
     {
         let mut Result = String:: new ();
-        while let Some(Ch) = self.Peek() { if Ch == '\n' { break ; } Result.push(self.Advance().unwrap()); }
+        while let Some(Ch) = self.Peek() { if Ch == '\n' || Ch == '\r' { break ; } Result.push(self.Advance().unwrap()); }
         Result
     }
 
@@ -563,7 +565,7 @@ impl <'a> JS_Lexer<'a>
                 continue;
             }
             if Ch == QuoteChar { Result.push(self.Advance().unwrap()); break ; }
-            if Ch == '\n'
+            if Ch == '\n' || Ch == '\r'
             {
                 // Unclosed string on newline
                 break;
@@ -629,7 +631,7 @@ impl <'a> JS_Lexer<'a>
         while TempIndex < self.Chars.len()
         {
             let Ch = self.Chars[TempIndex];
-            if Ch == '\n'
+            if Ch == '\n' || Ch == '\r'
             {
                 // Regex literals cannot contain raw unescaped newlines
                 return None;
@@ -2602,7 +2604,7 @@ fn AreTokensEquivalent(Orig: & str, Form: & str) -> bool
     if Orig == Form { return true; }
     if (Orig.starts_with("//") && Form.starts_with("//")) || (Orig.starts_with("/*") && Form.starts_with("/*"))
     {
-        return Orig.trim_end() == Form.trim_end();
+        return crate::types::NormalizeLineEndings(Orig.trim_end()) == crate::types::NormalizeLineEndings(Form.trim_end());
     }
     if (Orig.starts_with('`') || Orig.ends_with('`')) && (Form.starts_with('`') || Form.ends_with('`'))
     { return true; }

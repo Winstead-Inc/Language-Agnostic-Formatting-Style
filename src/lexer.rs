@@ -397,6 +397,17 @@ impl <'a> Lexer_Scanner<'a>
         let mut Result = String:: new ();
         while let Some(Ch) = self.Peek()
         {
+            if Ch == '\r'
+            {
+                if self.PeekAhead(1) == Some('\n')
+                {
+                    self.Advance();
+                    continue;
+                }
+                let Trimmed = Result.trim_end();
+                if Trimmed.ends_with('\\') { self.Advance(); Result.push('\n'); continue ; }
+                break;
+            }
             if Ch == '\n'
             {
                 // Check for line continuation with backslash
@@ -412,7 +423,7 @@ impl <'a> Lexer_Scanner<'a>
     fn ScanLineComment( & mut self) -> String
     {
         let mut Result = String:: new ();
-        while let Some(Ch) = self.Peek() { if Ch == '\n' { break ; } Result.push(self.Advance().unwrap()); }
+        while let Some(Ch) = self.Peek() { if Ch == '\n' || Ch == '\r' { break ; } Result.push(self.Advance().unwrap()); }
         Result
     }
 
@@ -504,7 +515,7 @@ impl <'a> Lexer_Scanner<'a>
             if Escaped { Result.push(self.Advance().unwrap()); Escaped = false; }
             else if Ch == '\\' { Result.push(self.Advance().unwrap()); Escaped = true; }
             else if Ch == '\'' { Result.push(self.Advance().unwrap()); break ; }
-            else if Ch == '\n' { break ; }
+            else if Ch == '\n' || Ch == '\r' { break ; }
             else { Result.push(self.Advance().unwrap()); }
         }
         Result
@@ -630,7 +641,7 @@ impl <'a> Lexer_Scanner<'a>
         {
             if Ch == '\''
             { Result.push(self.Advance().unwrap()); break ; }
-            if Ch == '\n' { break ; }
+            if Ch == '\n' || Ch == '\r' { break ; }
             Result.push(self.Advance().unwrap());
         }
         Result

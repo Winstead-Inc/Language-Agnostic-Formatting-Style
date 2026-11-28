@@ -19,13 +19,15 @@ impl Typst_Formatter
     /// aborts cleanly and returns the original source untouched with zero log files.
     pub fn Format(Source: & str, Config: & Config_Settings) -> Result<String, String>
     {
-        let InputRoot = typst_syntax::parse(Source);
+        let Normalized = crate::types::NormalizeLineEndings(Source);
+        let CleanSource = Normalized.as_ref();
+        let InputRoot = typst_syntax::parse(CleanSource);
         if InputRoot.diagnosis().errors
         {
             return Ok(Source.to_string());
         }
 
-        match Self::FormatStrict(Source, Config)
+        match Self::FormatStrict(CleanSource, Config)
         {
             Ok(Formatted) => Ok(Formatted),
             Err(_) => Ok(Source.to_string()),
@@ -36,7 +38,9 @@ impl Typst_Formatter
     /// Never falls back silently—returns `Err` if input is invalid or any gate fails.
     pub fn FormatStrict(Source: & str, Config: & Config_Settings) -> Result<String, String>
     {
-        let InputRoot = typst_syntax::parse(Source);
+        let Normalized = crate::types::NormalizeLineEndings(Source);
+        let CleanSource = Normalized.as_ref();
+        let InputRoot = typst_syntax::parse(CleanSource);
         let (Errors, _) = InputRoot.errors_and_warnings();
         if ! Errors.is_empty()
         {
@@ -48,7 +52,7 @@ impl Typst_Formatter
 
         // Fail-safe Gate 1 & Gate 2 runtime guard
         VerifyParseValidity( & Formatted)?;
-        VerifySemanticEquivalence(Source, & Formatted)?;
+        VerifySemanticEquivalence(CleanSource, & Formatted)?;
 
         Ok(Formatted)
     }

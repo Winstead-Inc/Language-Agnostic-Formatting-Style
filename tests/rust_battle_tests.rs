@@ -6,9 +6,17 @@ use lafs:: { Config_Settings, Source_Formatter, Source_Language };
 #[test]
 fn Test_Rust_Cargo_Source_Tree_Battle()
 {
-    let CargoSrc = std::path::Path:: new (r"b:\cargo\src");
-    if ! CargoSrc.exists()
-    { eprintln ! ("Skipping Cargo source tree test (path not found)"); return ; }
+    let CargoSrc: Option<std::path::PathBuf> = std::env::var_os("CARGO_SRC_DIR")
+        .or_else(|| std::env::var_os("RUST_CORPUS_DIR"))
+        .filter(| V | ! V.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(||
+        {
+            let Sibling = std::path::PathBuf::from("../cargo/src");
+            if Sibling.is_dir() { Some(Sibling) } else { None }
+        });
+    let Some(CargoSrc) = CargoSrc.filter(| P | P.is_dir()) else
+    { eprintln!("Skipping Cargo source tree test (set CARGO_SRC_DIR to run)."); return ; };
 
     let mut Config = Config_Settings:: default();
     Config.Language = Source_Language::Rust;
@@ -53,7 +61,7 @@ fn Test_Rust_Cargo_Source_Tree_Battle()
         }
     }
 
-    Walk(CargoSrc, & Config, & mut TotalTested, & mut Errors);
+    Walk( & CargoSrc, & Config, & mut TotalTested, & mut Errors);
 
     eprintln!("Battle tested {} Rust files from Cargo repository.", TotalTested);
     if ! Errors.is_empty()

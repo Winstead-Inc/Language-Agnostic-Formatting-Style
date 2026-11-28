@@ -1,0 +1,23 @@
+[package]
+name = "typst-utils"
+description = "Utilities for Typst."
+version = "0.15.1"
+rust-version = "1.92"
+authors = ["The Typst Project Developers"]
+edition = "2024"
+homepage = "https://typst.app"
+repository = "https://github.com/typst/typst"
+license = "Apache-2.0"
+categories = ["compilers"]
+keywords = ["typst"]
+
+[dependencies]
+portable-atomic = "1.6"
+rustc-hash = "2.1"
+semver = "1"
+siphasher = "1"
+unicode-math-class = "0.1"
+
+[features]
+default = []
+full = []

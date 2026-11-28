@@ -1,6 +1,6 @@
 #![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, dead_code)]
 
-use typst_syntax:: { SyntaxKind, SyntaxMode, SyntaxNode };
+use typst_syntax:: { SyntaxKind, SyntaxMode, SyntaxNode, ast, ast::AstNode };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Typst_Formatting_Regime
@@ -414,4 +414,131 @@ pub fn CountCodeContainers(Node: & SyntaxNode) -> usize
     for Child in Node.children()
     { Total += CountCodeContainers(Child); }
     Total
+}
+
+/// Parse mode for recursively formattable fenced Typst raw blocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Typst_Raw_Parse_Mode
+{
+    Markup,
+    Code,
+}
+
+/// Extracted components of a formattable multiline fenced Typst raw block.
+#[derive(Debug, Clone)]
+pub struct Typst_Fenced_Raw_Block<'a>
+{
+    pub Delim: &'a str,
+    pub Lang: &'a str,
+    pub Parse_Mode: Typst_Raw_Parse_Mode,
+    pub Closing_Indent: String,
+    pub Dedented_Body: String,
+}
+
+/// Maps recognized Typst raw language tags to their inner parse regime.
+pub fn ClassifyTypstRawLang(Lang: & str) -> Option<Typst_Raw_Parse_Mode>
+{
+    match Lang
+    {
+        "example" | "typ" | "typst" => Some(Typst_Raw_Parse_Mode::Markup),
+        "examplec" | "typc" => Some(Typst_Raw_Parse_Mode::Code),
+        _ => None,
+    }
+}
+
+/// Parses an extracted raw block body using the corresponding `typst-syntax` entry point.
+pub fn ParseTypstRawBody(Body: & str, Mode: Typst_Raw_Parse_Mode) -> SyntaxNode
+{
+    match Mode
+    {
+        Typst_Raw_Parse_Mode::Markup => typst_syntax::parse(Body),
+        Typst_Raw_Parse_Mode::Code => typst_syntax::parse_code(Body),
+    }
+}
+
+/// Returns true if any line in `Body` starts (after leading whitespace) with Typst doc-harness
+/// directives (`>>>` or `<<<`), which must remain untouched.
+pub fn HasDocHarnessDirective(Body: & str) -> bool
+{
+    Body.lines().any(| Line |
+    {
+        let Trimmed = Line.trim_start();
+        Trimmed.starts_with(">>>") || Trimmed.starts_with("<<<")
+    })
+}
+
+/// Extracts a formattable multiline Typst raw block (`example`, `typ`, `typst`, `examplec`, `typc`).
+/// Returns `None` for inline spans, unlabeled blocks, non-Typst languages, blocks with non-blank
+/// fence lines, empty bodies, `>>>`/`<<<` doc-harness directives, or invalid Typst syntax.
+pub fn ExtractFormattableTypstRawBlock(Node: & SyntaxNode) -> Option<Typst_Fenced_Raw_Block<'_>>
+{
+    if Node.kind() != SyntaxKind::Raw
+    { return None; }
+
+    let RawAst = ast::Raw::from_untyped(Node)?;
+    if ! RawAst.block()
+    { return None; }
+
+    let LangNode = RawAst.lang()?;
+    let Lang = LangNode.get().as_str();
+    let ParseMode = ClassifyTypstRawLang(Lang)?;
+
+    let Children = Node.children().as_slice();
+    if Children.len() < 5
+    { return None; }
+
+    if Children[0].kind() != SyntaxKind::RawDelim || Children[1].kind() != SyntaxKind::RawLang
+    { return None; }
+
+    let Delim = Children[0].leaf_text().as_str();
+    if Delim.len() < 3 || Children[Children.len() - 1].kind() != SyntaxKind::RawDelim || Children[Children.len() - 1].leaf_text().as_str() != Delim
+    { return None; }
+
+    // Opening fence line must contain only whitespace after `RawLang` (must include a newline).
+    let OpenTrimmed = & Children[2];
+    if OpenTrimmed.kind() != SyntaxKind::RawTrimmed || ! OpenTrimmed.leaf_text().chars().any(typst_syntax::is_newline)
+    { return None; }
+
+    // Closing fence must sit on its own whitespace-only line preceded by a newline.
+    let CloseTrimmed = & Children[Children.len() - 2];
+    if CloseTrimmed.kind() != SyntaxKind::RawTrimmed || ! CloseTrimmed.leaf_text().chars().any(typst_syntax::is_newline)
+    { return None; }
+
+    let CloseText = CloseTrimmed.leaf_text().as_str();
+    let ClosingIndent = CloseText
+        .char_indices()
+        .rfind(| & (_, C) | typst_syntax::is_newline(C))
+        .map_or("", | (Idx, C) | & CloseText[Idx + C.len_utf8()..]);
+    if ! ClosingIndent.chars().all(char::is_whitespace)
+    { return None; }
+
+    // Ensure interior nodes contain only dedented Text / RawTrimmed lines.
+    if Children[3..Children.len() - 2].iter().any(| C | ! matches!(C.kind(), SyntaxKind::Text | SyntaxKind::RawTrimmed))
+    { return None; }
+
+    let Lines: Vec<& str> = RawAst.lines().map(| T | T.get().as_str()).collect();
+    if Lines.is_empty()
+    { return None; }
+
+    let DedentedBody = Lines.join("\n");
+    if DedentedBody.trim().is_empty() || HasDocHarnessDirective( & DedentedBody)
+    { return None; }
+
+    // Strict fail-safe pre-check: inner snippet must parse with zero errors in its target mode.
+    let InnerRoot = ParseTypstRawBody( & DedentedBody, ParseMode);
+    let (Errors, _) = InnerRoot.errors_and_warnings();
+    if InnerRoot.diagnosis().errors || ! Errors.is_empty()
+    { return None; }
+
+    Some
+    (
+        Typst_Fenced_Raw_Block
+        {
+            Delim,
+            Lang,
+            Parse_Mode: ParseMode,
+            Closing_Indent: ClosingIndent.to_string(),
+            Dedented_Body: DedentedBody,
+        }
+    )
 }

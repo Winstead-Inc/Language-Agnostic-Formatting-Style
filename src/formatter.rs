@@ -1,25 +1,53 @@
 #![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, dead_code)] use crate::container_tree::Container_Tree_Builder;
 use crate::emitter::Code_Emitter;
 use crate::lexer::Lexer_Scanner;
-use crate::types::Config_Settings;
+use crate::types:: { Config_Settings, Format_Result, NormalizeLineEndings, Source_Language };
 use crate::verifier::Safety_Verifier;
 
 pub struct Source_Formatter;
 
 impl Source_Formatter
 {
+    pub fn ResolveLanguage(Source: & str, Language: Source_Language) -> Source_Language
+    {
+        if Language == Source_Language::Generic
+        {
+            let Detected = Source_Language::Detect(Source);
+            if Detected != Source_Language::Generic
+            { return Detected; }
+        }
+        Language
+    }
+
+    pub fn FormatWithResult(Source: & str, Config: & Config_Settings) -> Result<Format_Result, String>
+    {
+        let Normalized = NormalizeLineEndings(Source);
+        let CleanSource = Normalized.as_ref();
+        let EffectiveLanguage = Self::ResolveLanguage(CleanSource, Config.Language);
+        let mut EffectiveConfig = Config.clone();
+        EffectiveConfig.Language = EffectiveLanguage;
+
+        let Formatted = Self::FormatClean(CleanSource, & EffectiveConfig)?;
+        let Changed = Formatted != Source;
+        Ok(Format_Result { Formatted, Changed, Language: EffectiveLanguage })
+    }
+
     pub fn Format(Source: & str, Config: & Config_Settings) -> Result<String, String>
     {
-        if Config.Language == crate::types::Source_Language::Generic
+        let Normalized = NormalizeLineEndings(Source);
+        let CleanSource = Normalized.as_ref();
+        let EffectiveLanguage = Self::ResolveLanguage(CleanSource, Config.Language);
+        if EffectiveLanguage != Config.Language
         {
-            let Detected = crate::types::Source_Language::Detect(Source);
-            if Detected != crate::types::Source_Language::Generic
-            {
-                let mut DetectedConfig = Config.clone();
-                DetectedConfig.Language = Detected;
-                return Self::Format(Source, & DetectedConfig);
-            }
+            let mut EffectiveConfig = Config.clone();
+            EffectiveConfig.Language = EffectiveLanguage;
+            return Self::FormatClean(CleanSource, & EffectiveConfig);
         }
+        Self::FormatClean(CleanSource, Config)
+    }
+
+    fn FormatClean(Source: & str, Config: & Config_Settings) -> Result<String, String>
+    {
 
         if Config.Language.IsJavaScriptOrTypeScript() { return crate::languages::js_ts::JS_TS_Formatter::Format(Source, Config); }
 

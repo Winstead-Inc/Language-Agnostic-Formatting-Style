@@ -1,8 +1,10 @@
 #![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, dead_code)]
 
 use std::fs;
+use std::io::Read;
 use std::path::Path;
-use std::process::Command;
+use std::process:: { Command, Stdio };
+use std::time:: { Duration, Instant };
 
 #[derive(Debug, Clone)]
 pub struct Changelog_Options
@@ -41,16 +43,71 @@ impl Changelog_Generator
 
     pub fn FetchGitCommits(Limit: usize) -> Vec < (String, String) >
     {
-        let OutputResult = Command:: new ("git")
-       .args(["log", & format ! ("-n{}", Limit), "--pretty=format:%h|%s"])
-       .output();
+        let mut Cmd = Command:: new ("git");
+        Cmd.args(["log", & format ! ("-n{}", Limit), "--pretty=format:%h|%s"]);
+        Cmd.stdout(Stdio::piped()).stderr(Stdio::null());
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            Cmd.creation_flags(CREATE_NO_WINDOW);
+        }
 
         let mut Commits = Vec:: new ();
-        if let Ok(Output) = OutputResult
+        let Ok(mut Child) = Cmd.spawn()
+        else
+        { return Commits; };
+
+        let Some(mut StdoutPipe) = Child.stdout.take()
+        else
         {
-            if Output.status.success()
+            let _ = Child.kill();
+            let _ = Child.wait();
+            return Commits;
+        };
+
+        let ReaderHandle = std::thread::spawn
+        (
+            move ||
             {
-                let Text = String::from_utf8_lossy( & Output.stdout);
+                let mut Buf = Vec:: new ();
+                let _ = StdoutPipe.read_to_end( & mut Buf);
+                Buf
+            }
+        );
+
+        let Deadline = Instant::now() + Duration::from_secs(15);
+        let Status = loop
+        {
+            match Child.try_wait()
+            {
+                Ok(Some(S)) => break Some(S),
+                Ok(None) =>
+                {
+                    if Instant::now() >= Deadline
+                    {
+                        let _ = Child.kill();
+                        let _ = Child.wait();
+                        break None;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(_) =>
+                {
+                    let _ = Child.kill();
+                    let _ = Child.wait();
+                    break None;
+                }
+            }
+        };
+
+        let StdoutBytes = ReaderHandle.join().unwrap_or_default();
+        if let Some(ExitStatus) = Status
+        {
+            if ExitStatus.success()
+            {
+                let Text = String::from_utf8_lossy( & StdoutBytes);
                 for Line in Text.lines()
                 {
                     let Trimmed = Line.trim();
@@ -227,8 +284,9 @@ impl Changelog_Generator
         let TargetFile = Options.Output_Path.as_deref().unwrap_or("CHANGELOG.md");
         if Path:: new (TargetFile).exists()
         {
-            if let Ok(ExistingContent) = fs::read_to_string(TargetFile)
+            if let Ok(RawExisting) = fs::read_to_string(TargetFile)
             {
+                let ExistingContent = RawExisting.replace("\r\n", "\n");
                 if ExistingContent.contains( & format ! ("## [{}]", Version))
                 { return ExistingContent; }
                 if let Some(FirstReleaseIdx) = ExistingContent.find("\n## [")

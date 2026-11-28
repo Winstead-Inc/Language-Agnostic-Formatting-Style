@@ -52,7 +52,8 @@ impl CSS_Formatter
 
     fn FormatInternal(Source: & str, Config: & Config_Settings, BaseLevel: usize) -> Result<String, String>
     {
-        let Tokens = Self::Tokenize(Source);
+        let Normalized = crate::types::NormalizeLineEndings(Source);
+        let Tokens = Self::Tokenize(Normalized.as_ref());
         let Nodes = Self::Parse( & Tokens);
         let Output = Self::Emit( & Nodes, Config, BaseLevel);
         Ok(Output)

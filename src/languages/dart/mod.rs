@@ -8,6 +8,8 @@ impl Dart_Formatter
 {
     pub fn Format(Source: & str, Config: & Config_Settings) -> Result<String, String>
     {
+        let Normalized = crate::types::NormalizeLineEndings(Source);
+        let Source = Normalized.as_ref();
         let mut Lexer = Dart_Lexer::New(Source);
         let Tokens = Lexer.TokenizeAll();
 
@@ -357,7 +359,7 @@ impl <'a> Dart_Lexer<'a>
     {
         let mut Result = String:: new ();
         while let Some(Ch) = self.Peek()
-        { if Ch == '\n' { break ; } Result.push(self.Advance().unwrap()); }
+        { if Ch == '\n' || Ch == '\r' { break ; } Result.push(self.Advance().unwrap()); }
         Result
     }
 
@@ -420,7 +422,7 @@ impl <'a> Dart_Lexer<'a>
 
         while let Some(Ch) = self.Peek()
         {
-            if Ch == '\n' { break ; }
+            if Ch == '\n' || Ch == '\r' { break ; }
             if Ch == QuoteChar
             { Result.push(self.Advance().unwrap()); break ; }
             Result.push(self.Advance().unwrap());
@@ -491,7 +493,7 @@ impl <'a> Dart_Lexer<'a>
             }
             else if Ch == QuoteChar
             { Result.push(self.Advance().unwrap()); break ; }
-            else if Ch == '\n'
+            else if Ch == '\n' || Ch == '\r'
             { break ; }
             else
             { Result.push(self.Advance().unwrap()); }
@@ -2128,7 +2130,10 @@ fn AreTokensEquivalent(Orig: & str, Form: & str) -> bool
 
     if (Orig.starts_with("//") && Form.starts_with("//"))
     || (Orig.starts_with("/*") && Form.starts_with("/*"))
-    { if Orig.trim_end() == Form.trim_end() { return true; } }
+    {
+        if crate::types::NormalizeLineEndings(Orig.trim_end()) == crate::types::NormalizeLineEndings(Form.trim_end())
+        { return true; }
+    }
 
     if
     (

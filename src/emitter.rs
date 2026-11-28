@@ -759,7 +759,7 @@ impl <'a> Code_Emitter<'a>
     {
         if ! Text.contains('\n') { return Text.to_string(); }
 
-        let Newline = if Text.contains("\r\n") { "\r\n" } else { "\n" };
+        let Newline = "\n";
         let RawLines: Vec< & str> = Text.split('\n').collect();
         if RawLines.len() < 2 { return Text.to_string(); }
 
@@ -830,7 +830,7 @@ impl <'a> Code_Emitter<'a>
         || ( ! Directive.contains('{') && ! Directive.contains('}'))
         { return Directive.to_string(); }
 
-        let Newline = if Directive.contains("\r\n") { "\r\n" } else { "\n" };
+        let Newline = "\n";
         let RawLines: Vec< & str> = Directive.split('\n').collect();
 
         // 1. Strip trailing backslashes and whitespace, record original indent

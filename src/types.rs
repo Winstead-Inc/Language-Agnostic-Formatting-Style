@@ -1,12 +1,128 @@
 #![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+
+use std::borrow::Cow;
+use std::path:: { Path, PathBuf };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Source_Language
 {
     C, Cpp, CSharp, JavaScript, TypeScript, Jsx, Tsx, Shell, Go, Php, Html, Css, Rust, Kotlin, KotlinOfficial, Batch, Toml, CargoLock, Dart, Markdown, Typst, Generic,
 }
 
+pub fn NormalizeLineEndings(Source: & str) -> Cow<'_, str>
+{
+    if ! Source.contains('\r')
+    { return Cow::Borrowed(Source); }
+    Cow::Owned(Source.replace("\r\n", "\n").replace('\r', "\n"))
+}
+
 impl Source_Language
 {
+    pub const ALL_SUPPORTED: & 'static[Source_Language] = &
+    [
+        Source_Language::C,
+        Source_Language::Cpp,
+        Source_Language::CSharp,
+        Source_Language::JavaScript,
+        Source_Language::TypeScript,
+        Source_Language::Jsx,
+        Source_Language::Tsx,
+        Source_Language::Shell,
+        Source_Language::Go,
+        Source_Language::Php,
+        Source_Language::Html,
+        Source_Language::Css,
+        Source_Language::Rust,
+        Source_Language::Kotlin,
+        Source_Language::KotlinOfficial,
+        Source_Language::Batch,
+        Source_Language::Toml,
+        Source_Language::CargoLock,
+        Source_Language::Dart,
+        Source_Language::Markdown,
+        Source_Language::Typst,
+    ];
+
+    pub fn FromName(Name: & str) -> Option<Self>
+    {
+        let Clean = Name.trim().trim_start_matches('.').to_ascii_lowercase();
+        match Clean.as_str()
+        {
+            "c" => Some(Source_Language::C),
+            "cpp" | "c++" | "cc" | "cxx" | "hpp" | "hxx" | "hh" | "inl" | "cu" => Some(Source_Language::Cpp),
+            "cs" | "csharp" | "c#" => Some(Source_Language::CSharp),
+            "js" | "javascript" | "mjs" | "cjs" => Some(Source_Language::JavaScript),
+            "ts" | "typescript" | "mts" | "cts" => Some(Source_Language::TypeScript),
+            "jsx" => Some(Source_Language::Jsx),
+            "tsx" => Some(Source_Language::Tsx),
+            "sh" | "shell" | "bash" | "zsh" | "ksh" => Some(Source_Language::Shell),
+            "go" | "golang" => Some(Source_Language::Go),
+            "php" | "phtml" => Some(Source_Language::Php),
+            "polyglot" | "html" | "htm" | "xhtml" | "vue" | "svelte" => Some(Source_Language::Html),
+            "css" | "scss" | "less" => Some(Source_Language::Css),
+            "rs" | "rust" => Some(Source_Language::Rust),
+            "bat" | "cmd" | "batch" => Some(Source_Language::Batch),
+            "toml" => Some(Source_Language::Toml),
+            "cargo-lock" | "cargolock" | "lock" | "cargo.lock" => Some(Source_Language::CargoLock),
+            "dart" | "flutter" => Some(Source_Language::Dart),
+            "md" | "markdown" | "mdown" | "mkd" => Some(Source_Language::Markdown),
+            "typ" | "typst" => Some(Source_Language::Typst),
+            "kt" | "kts" | "kotlin" | "kotlin-allman" | "kt-allman" | "kotlin-v1" | "kt-v1" => Some(Source_Language::Kotlin),
+            "kt-official" | "kotlin-official" | "kotlin-v2" | "kt-v2" => Some(Source_Language::KotlinOfficial),
+            "json" | "jsonc" | "json5" | "generic" | "c-like" => Some(Source_Language::Generic),
+            _ => None,
+        }
+    }
+
+    pub fn FromPath(FilePath: & Path) -> Self
+    {
+        let Lossy = FilePath.to_string_lossy();
+        Self::FromExtension( & Lossy)
+    }
+
+    pub fn FromExtensionOrAlias(Spec: & str) -> Option<Self>
+    {
+        if let Some(Lang) = Self::FromName(Spec)
+        { return Some(Lang); }
+        let Detected = Self::FromExtension(Spec);
+        if Detected != Source_Language::Generic
+        { Some(Detected) }
+        else
+        { None }
+    }
+
+    pub fn IsCppHeaderContent(Content: & str) -> bool
+    {
+        let mut End = Content.len().min(8192);
+        while End > 0 && ! Content.is_char_boundary(End) { End -= 1; }
+        let CheckSlice = & Content[..End];
+        CheckSlice.contains("-*-C++-*-")
+        || CheckSlice.contains("-*- C++ -*-")
+        || CheckSlice.contains("-*-c++-*-")
+        || CheckSlice.contains("ft=cpp")
+        || CheckSlice.contains("extern \"C++\"")
+        || CheckSlice.contains("namespace ")
+        || CheckSlice.contains("template<")
+        || CheckSlice.contains("template <")
+        || CheckSlice.contains("nullptr")
+        || CheckSlice.contains("constexpr")
+        || CheckSlice.contains("reinterpret_cast<")
+        || CheckSlice.contains("static_cast<")
+        || CheckSlice.contains("dynamic_cast<")
+        || CheckSlice.contains("std::")
+    }
+
+    pub fn DetectForPath(FilePath: & Path, Content: & str) -> Self
+    {
+        let Lossy = FilePath.to_string_lossy();
+        let ExtLang = Self::FromExtension( & Lossy);
+        if ExtLang == Source_Language::C && (Lossy.ends_with(".h") || Lossy.ends_with(".H"))
+        { if Self::IsCppHeaderContent(Content) { return Source_Language::Cpp; } }
+        if ExtLang == Source_Language::Generic
+        { return Self::Detect(Content); }
+        ExtLang
+    }
+
     pub fn FromExtension(PathString: & str) -> Self
     {
         let Lower = PathString.to_lowercase();
@@ -43,6 +159,29 @@ impl Source_Language
     pub fn Detect(Source: & str) -> Self
     {
         let Trimmed = Source.trim();
+        if let Some(FirstLine) = Trimmed.lines().next()
+        {
+            if let Some(AfterShebang) = FirstLine.strip_prefix("#!")
+            {
+                let Cmd = AfterShebang.trim();
+                let Tokens: Vec< & str> = Cmd.split_whitespace().collect();
+                let Interpreter = if Tokens.first().is_some_and(| T | T.ends_with("/env") || * T == "env")
+                {
+                    Tokens.iter().skip(1).find(| T | ! T.starts_with('-') && ! T.contains('=')).copied().unwrap_or("")
+                }
+                else
+                {
+                    Tokens.first().copied().unwrap_or("")
+                };
+                let BaseName = Interpreter.rsplit('/').next().unwrap_or(Interpreter);
+                if matches!(BaseName, "sh" | "bash" | "zsh" | "ksh" | "dash" | "ash")
+                { return Source_Language::Shell; }
+                if BaseName == "php"
+                { return Source_Language::Php; }
+                if matches!(BaseName, "node" | "nodejs" | "deno" | "bun")
+                { return Source_Language::JavaScript; }
+            }
+        }
         let Lower = Trimmed.to_lowercase();
         if Lower.starts_with("<!doctype") || Lower.starts_with("<html") || (Lower.contains("<script") && Lower.contains("</script>")) || (Lower.contains("<style") && Lower.contains("</style>"))
         {
@@ -204,4 +343,64 @@ impl Default for Config_Settings
 impl Config_Settings
 {
     pub fn IndentString( & self, Level: usize) -> String { if self.Use_Tabs { "\t".repeat(Level) } else { " ".repeat(Level * self.Indent_Width) } }
+}
+
+#[derive(Debug, Clone)]
+pub struct Format_Options
+{
+    pub Config: Config_Settings,
+    pub Language: Option<Source_Language>,
+    pub Language_Name: Option<String>,
+    pub File_Path: Option<PathBuf>,
+    pub Strict: bool,
+}
+
+impl Default for Format_Options
+{
+    fn default() -> Self
+    {
+        Format_Options
+        {
+            Config: Config_Settings::default(),
+            Language: None,
+            Language_Name: None,
+            File_Path: None,
+            Strict: false,
+        }
+    }
+}
+
+impl Format_Options
+{
+    pub fn WithLanguage(mut self, Language: Source_Language) -> Self
+    {
+        self.Language = Some(Language);
+        self
+    }
+
+    pub fn WithLanguageName(mut self, Name: impl Into<String>) -> Self
+    {
+        self.Language_Name = Some(Name.into());
+        self
+    }
+
+    pub fn WithFilePath(mut self, FilePath: impl Into<PathBuf>) -> Self
+    {
+        self.File_Path = Some(FilePath.into());
+        self
+    }
+
+    pub fn WithStrict(mut self, Strict: bool) -> Self
+    {
+        self.Strict = Strict;
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Format_Result
+{
+    pub Formatted: String,
+    pub Changed: bool,
+    pub Language: Source_Language,
 }

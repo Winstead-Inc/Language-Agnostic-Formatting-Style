@@ -42,7 +42,7 @@ LAFS provides native, AST/CST-level lexing, boundary pairing, and formatting acr
 | Language Family             | File Extensions                                                                             | Key Capabilities & Highlights                                                                                                                                                                                                                                                                                                                |
 | :-------------------------- | :------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Rust**              | `.rs`                                                                                     | Structs, enums, pattern matching, match guards, closures, raw strings (`r#"..."#`), byte literals, macros, attributes, HRTB lifetimes, turbofish `::<T>`, and Cargo manifests/lockfiles (`Cargo.toml`, `Cargo.lock`).                                                                                                                |
-| **Typst**             | `.typ`                                                                                    | Powered directly by a lossless Concrete Syntax Tree (CST) engine using `typst-syntax` with exhaustive handling across all 142 `SyntaxKind` variants (zero wildcards) divided into 4 strict regimes: **Code Mode** (LAFS Monolith -> Container Grouping -> Expanded Symmetry with automatic explicit `;` insertion when collapsing multi-statement blocks), **Markup / Content Mode** (preserving semantically significant whitespace inside `[...]` and prose, `<labels>`, `@refs`, and edge-attached list indentation offsets), **Math Mode** (strictly preserving inline `$x$` vs. block `$ x $` whitespace and math delimiters), and **Verbatim / Atomic Tokens** (`Raw`, `Str`, nested block comments `/* /* ... */ */`, hyphenated identifiers, empty `(:)` dictionaries and `()` arrays). Respects parser continuation rules for control headers, `let` newlines, method chains (`.map(...)`, `.filter(...)`, `..spread`), and compound assignments (`+=`, `-=`, `*=`, `/=`), while enforcing runtime re-parse validity, semantic CST equivalence, idempotence, and LAFS geometry with zero fail-safe regressions. |
+| **Typst**             | `.typ`                                                                                    | Powered directly by a lossless Concrete Syntax Tree (CST) engine using `typst-syntax` with exhaustive handling across all 142 `SyntaxKind` variants (zero wildcards) divided into 4 strict regimes: **Code Mode** (LAFS Monolith -> Container Grouping -> Expanded Symmetry with automatic explicit `;` insertion when collapsing multi-statement blocks), **Markup / Content Mode** (preserving semantically significant whitespace inside `[...]` and prose, `<labels>`, `@refs`, and edge-attached list indentation offsets), **Math Mode** (strictly preserving inline `$x$` vs. block `$ x $` whitespace and math delimiters), and **Verbatim / Atomic Tokens** (`Str`, nested block comments `/* /* ... */ */`, hyphenated identifiers, empty `(:)` dictionaries and `()` arrays). Recursively formats multiline fenced Typst raw blocks (`` ```example ``, `` ```typ ``, `` ```typst `` via `typst_syntax::parse`, and `` ```examplec ``, `` ```typc `` via `typst_syntax::parse_code`) with dedent-aware canvas adjustment while preserving inline raw spans, unlabeled/non-Typst fences, `>>>`/`<<<` doc-harness blocks, and syntax-error examples untouched. Respects parser continuation rules for control headers, `let` newlines, method chains (`.map(...)`, `.filter(...)`, `..spread`), and compound assignments (`+=`, `-=`, `*=`, `/=`), while enforcing runtime re-parse validity, semantic CST equivalence, idempotence, and LAFS geometry with zero fail-safe regressions. |
 | **TypeScript & TSX**  | `.ts`, `.tsx`, `.mts`, `.cts`                                                       | AST/CST disambiguation of `<const T,>` generic arrow parameters vs JSX opening tags, relational `<`/`>` and `<=` comparison operators without `< =` detachment, intelligent newline suppression after assignment operators (`=`) in declarations to prevent dangling operators, multiline JSX elements with full HTML tree indentation, attribute `=` vertical column alignment (LAFS Section 6.3), alloyed style props `style={{ ... }}`, and Column-Anchored Hybrid `return (`. |
 | **JavaScript & JSX**  | `.js`, `.jsx`, `.mjs`, `.cjs`                                                       | ESNext features, JSX tree indentation, render-prop callbacks, IIFE invocation closure `)()`, object destructuring, `<=` comparison operator preservation without detachment, suppression of unwanted newlines after assignment operators (`=`), and template literals.                                                                                                                                                                                                  |
 | **Dart & Flutter**    | `.dart`                                                                                   | Primary constructors, cascade notation `..`, switch expressions, records, single-element tuples `(x,)`, collection `if`/`for`, dot shorthands, and generic typedefs.                                                                                                                                                                 |
@@ -65,8 +65,8 @@ LAFS provides native, AST/CST-level lexing, boundary pairing, and formatting acr
 
 Every formatting operation passes through a strict verification pipeline before being written:
 
-* **Parse Validity & Semantic Equivalence**: Non-Typst languages verify non-whitespace token stream equivalence and delimiter pairing stability. For Typst, the formatted output is re-parsed directly by `typst-syntax` (`VerifyParseValidity`) with zero syntax errors allowed and validated via normalized CST subtree equivalence (`VerifySemanticEquivalence`) to guarantee zero dropped operators/comments, zero merged statements, zero altered strings/raw/markup text, and zero inline-to-block math flips.
-* **Structural LAFS Compliance**: Verifies that detachable multiline code containers strictly satisfy LAFS Monolith, Container Grouping, or Expanded Symmetry geometry without K&R trailing opener hugs, column drift, or clumped closures (`VerifyLafsCompliance` for Typst).
+* **Parse Validity & Semantic Equivalence**: Non-Typst languages verify non-whitespace token stream equivalence and delimiter pairing stability. For Typst, the formatted output is re-parsed directly by `typst-syntax` (`VerifyParseValidity`) with zero syntax errors allowed and validated via normalized CST subtree equivalence (`VerifySemanticEquivalence`)—including recursive inner CST and fence/language verification inside formatted Typst raw blocks (``example``, ``typ``, ``typst``, ``examplec``, ``typc``) alongside strict byte-for-byte checks on untouched raw spans—to guarantee zero dropped operators/comments, zero merged statements, zero altered strings/markup text, and zero inline-to-block math flips.
+* **Structural LAFS Compliance**: Verifies that detachable multiline code containers—both at document level and inside formatted Typst raw blocks—strictly satisfy LAFS Monolith, Container Grouping, or Expanded Symmetry geometry without K&R trailing opener hugs, column drift, or clumped closures (`VerifyLafsCompliance` for Typst).
 * **Mathematical Idempotence**: Guarantees that formatting an already-formatted file yields the exact same content:
   $$
   \text{Format}(\text{Format}(\text{Source})) \equiv \text{Format}(\text{Source})
@@ -103,11 +103,83 @@ lafs --version
 
 ### Build from Source
 
+LAFS builds hermetically across Windows, macOS (`arm64` / `x86_64`), and Linux (`x86_64` / `aarch64`) using the self-contained `vendor/typst-syntax` and `vendor/typst-utils` crates with zero external drive or repository path dependencies:
+
 ```bash
-cargo build --release
+cargo build --release --locked
 ```
 
-The compiled binary will be located at `target/release/Language-Agnostic-Formatting-Style` (or `target/release/LAFS.exe` on Windows).
+The compiled binary will be located at `target/release/Language-Agnostic-Formatting-Style` on macOS/Linux (or `target/release/Language-Agnostic-Formatting-Style.exe` on Windows).
+
+To develop locally against an external Typst checkout instead of the vendored crate, switch the dependency in `Cargo.toml` to a git/workspace source and override it locally in an untracked `~/.cargo/config.toml` or `.cargo/config.local.toml` `[patch]` block (never commit machine-local drive paths into `Cargo.toml` or `.cargo/config.toml`).
+
+### Cross-Platform Portability & Deterministic Output
+
+LAFS guarantees byte-for-byte identical formatting output across Windows, macOS, and Linux:
+
+* **Deterministic LF Line Endings**: All formatters normalize `\r\n` and bare `\r` line endings into canonical `\n` (LF) across all supported languages, `stdin`/`stdout` piping, and file writes—ensuring Unix shell scripts (`#!/...`, `.sh`, `.bash`, `.zsh`) never receive `\r\n` bytes that break execution on macOS or Linux.
+* **Safe Atomic Writes & Unix Permission Preservation**: In-place and destination file writes use `create_new` temporary staging in the target directory followed by `sync_all` and atomic `rename`, explicitly preserving source file permissions (such as `chmod +x` executable bits `0o755` on macOS/Linux).
+* **OS-Accurate Path & Case Semantics**: Path separators (`/` and `\`) and POSIX leading `/` roots (`/Users/...`, `/home/...`) are preserved cleanly across platforms, `\\?\` extended path prefixes are stripped strictly under `#[cfg(windows)]`, extension filters (`.RS` vs `.rs`) remain case-insensitive everywhere, and path/directory wildcard matching honors Linux case sensitivity while remaining case-insensitive on Windows.
+* **Subprocess & Terminal Portability**: Subprocesses (such as `git` in `lafs changelog`) are invoked directly with hard timeouts and `#[cfg(windows)]` `CREATE_NO_WINDOW` guards without shell wrappers (`cmd.exe /c` or `sh -c`), and CLI output respects `NO_COLOR`, `TERM=dumb`, and non-TTY stdout/stderr piping.
+
+### Running Tests & Corpus Suites
+
+```bash
+# Run all unit and integration tests (external corpus suites skip gracefully when unset)
+cargo test --locked
+
+# Optional: run the 4-gate Typst corpus torture tests against a local Typst checkout
+TYPST_CORPUS_DIR=/path/to/Typst cargo test --test typst_corpus_tests --test typst_tests
+
+# Optional: run the Rust Cargo source battle test against a local Cargo checkout
+CARGO_SRC_DIR=/path/to/cargo/src cargo test --test rust_battle_tests
+```
+
+On Windows PowerShell, set optional corpus directories with `$env:TYPST_CORPUS_DIR = "C:\path\to\Typst"` or `$env:CARGO_SRC_DIR = "C:\path\to\cargo\src"` before invoking `cargo test`.
+
+---
+
+## Rust Library Embedding API (`src/lib.rs`)
+
+Downstream Rust applications (such as desktop shells, IDEs, or LSP servers) can embed LAFS directly in-process with zero subprocess overhead or per-OS drift across Windows, macOS, and Linux:
+
+```rust
+use std::path::Path;
+use Language_Agnostic_Formatting_Style::
+{
+    Config_Settings, FormatByName, FormatForLanguage, FormatForPath, FormatSource,
+    FormatWithOptions, Format_Options, Source_Language,
+};
+
+fn FormatExamples() -> Result<(), String>
+{
+    let Config = Config_Settings::default();
+
+    // 1. Format with explicit language enum
+    let TypstRes = FormatForLanguage("#let Add(a, b) = {\n  a + b\n}\n", Source_Language::Typst, & Config)?;
+    assert_eq!(TypstRes.Formatted, "#let Add(a, b) = { a + b }\n");
+
+    // 2. Format by language name or alias
+    let TsRes = FormatByName("export const Fn = (x: number) => {\n  return x + 1;\n};\n", "typescript", & Config)?;
+    assert!(TsRes.Changed);
+
+    // 3. Format by file path (cross-platform Windows & POSIX paths, plus .h C/C++ header detection)
+    let ShRes = FormatForPath("#!/bin/sh\necho hi\n", Path::new ("/Users/dev/deploy.sh"), & Config)?;
+    assert_eq!(ShRes.Language, Source_Language::Shell);
+
+    // 4. Structured options with strict Typst error reporting
+    let Options = Format_Options::default()
+        .WithFilePath("document.typ")
+        .WithStrict(true);
+    let StrictRes = FormatWithOptions("#let Pair = (1, 2)\n", & Options)?;
+    assert_eq!(StrictRes.Language, Source_Language::Typst);
+
+    // 5. Auto-detect embedded scripts/markup from content
+    let AutoRes = FormatSource("#!/usr/bin/env bash\necho ok\n", & Config)?;
+    assert_eq!(AutoRes.Language, Source_Language::Shell);
+    Ok(())
+}
+```
 
 ---
 
@@ -142,7 +214,7 @@ lafs [OPTIONS] <FILES... | DIRECTORIES...>
 | **`-c`**, **`--canvas-width`**                      | `<WIDTH>`   | Maximum column width before vertical expansion                                                                                                | `160`                                        |
 | **`-i`**, **`--indent`**                            | `<SIZE>`    | Indentation size in spaces                                                                                                                    | `4`                                          |
 | **`-t`**, **`--tabs`**                              | None          | Use hard tabs instead of spaces for indentation                                                                                               | Spaces                                         |
-| **`-l`**, **`--language`**                          | `<LANG>`    | Force language mode (`c`, `cpp`, `cs`, `js`, `ts`, `jsx`, `tsx`, `sh`, `kt`, `dart`, `rust`, `md`, `html`, `css`, `typ`) | Auto-detect                                    |
+| **`-l`**, **`--language`**                          | `<LANG>`    | Force language mode (`c`, `cpp`, `cs`, `js`, `ts`, `jsx`, `tsx`, `sh`, `go`, `php`, `kt`, `kt-official`, `dart`, `rust`, `md`, `html`, `css`, `toml`, `cargo-lock`, `bat`, `json`, `typ`) | Auto-detect                                    |
 | **`--preserve-empty-lines`**                                | `<0\|1>`     | Preserve existing intentional empty lines (`1`, default on ALL supported and generic files) or strip them (`0`)           | `1` (Preserve)                               |
 | **`--no-preserve-empty-lines`**                             | None          | Strip redundant empty lines across all formatted files (alias for `--preserve-empty-lines 0`)                                | False                                          |
 | **`-mbl`**, **`--max-blank-lines`**                 | `<NUM>`     | Maximum consecutive blank lines to preserve                                                                                                   | `1`                                          |
@@ -220,8 +292,10 @@ lafs docs/README.md --unwrap-paragraphs
 
 #### 5. Formatting Typst Documents (`.typ`)
 
+Multiline fenced raw blocks tagged with Typst languages are formatted recursively using `typst-syntax::parse` (``example``, ``typ``, ``typst`` in Markup mode) or `typst-syntax::parse_code` (``examplec``, ``typc`` in Code mode), adjusting canvas width for fence indentation and preserving ``>>>`` / ``<<<`` doc-harness blocks, intentional syntax-error snippets, inline raw spans, and non-Typst languages untouched.
+
 ```bash
-# Format a Typst document in-place
+# Format a Typst document in-place (including ```example / ```typ / ```typst / ```examplec / ```typc fenced blocks)
 lafs document.typ
 
 # Format an entire directory of Typst files

@@ -13,13 +13,13 @@ impl Markdown_Formatter
 {
     pub fn Format(Source: & str, Config: & Config_Settings) -> Result<String, String>
     {
-        let HasCRLF = Source.contains("\r\n");
-        let LineEnding = if HasCRLF { "\r\n" } else { "\n" };
+        let Normalized = crate::types::NormalizeLineEndings(Source);
+        let Source = Normalized.as_ref();
+        let LineEnding = "\n";
         let EndsWithNewline = Source.ends_with('\n');
 
         let RawLines: Vec< & str> = Source
        .split('\n')
-       .map( | L | L.strip_suffix('\r').unwrap_or(L))
        .collect();
 
         let mut OutLines: Vec<String> = Vec::with_capacity(RawLines.len());

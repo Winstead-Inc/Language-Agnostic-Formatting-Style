@@ -1,0 +1,12 @@
+# Portable Cargo Configuration for Language-Agnostic Formatting Style (LAFS)
+#
+# By default, `typst-syntax` resolves to the self-contained vendored copy in
+# `vendor/typst-syntax` so builds succeed identically on Windows, macOS, and Linux
+# with zero external filesystem dependencies.
+#
+# If you switch `Cargo.toml` to a git dependency on `https://github.com/Winstead-Inc/Typst.git`
+# and want to develop locally against a local Typst checkout, add an untracked
+# override in `.cargo/config.local.toml` or your user `~/.cargo/config.toml`:
+#
+# [patch."https://github.com/Winstead-Inc/Typst.git"]
+# typst-syntax = { path = "../Typst/crates/typst-syntax" }

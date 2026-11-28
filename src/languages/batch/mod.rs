@@ -8,6 +8,8 @@ impl Batch_Formatter
 {
     pub fn Format(Source: & str, Config: & Config_Settings) -> Result<String, String>
     {
+        let Normalized = crate::types::NormalizeLineEndings(Source);
+        let Source = Normalized.as_ref();
         let Parser = Batch_Parser::New(Source);
         let Items = Parser.Parse();
 

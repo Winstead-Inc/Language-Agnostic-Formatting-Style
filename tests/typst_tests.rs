@@ -195,11 +195,29 @@ This is standard prose text (with normal parentheses) that should not be parsed 
     assert!(Formatted.contains("(with normal parentheses)"));
 }
 
+fn ResolveTypstCorpusFile(RelativeSegments: & [ & str]) -> Option<std::path::PathBuf>
+{
+    let Base = std::env::var_os("TYPST_CORPUS_DIR")
+        .filter(| V | ! V.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(||
+        {
+            let Sibling = std::path::PathBuf::from("../Typst");
+            if Sibling.is_dir() { Some(Sibling) } else { None }
+        })?;
+    let mut Full = Base;
+    for Seg in RelativeSegments
+    { Full.push(Seg); }
+    if Full.is_file() { Some(Full) } else { None }
+}
+
 #[test]
 fn Test_Typst_Category_Pair_Stability()
 {
-    let Path = r"e:\Typst\docs\components\category.typ";
-    if let Ok(Content) = std::fs::read_to_string(Path)
+    let Some(Path) = ResolveTypstCorpusFile( & ["docs", "components", "category.typ"])
+    else
+    { eprintln!("Skipping category.typ corpus test (set TYPST_CORPUS_DIR to run)."); return ; };
+    if let Ok(Content) = std::fs::read_to_string( & Path)
     {
         let mut Config = Config_Settings:: default();
         Config.Language = Source_Language::Typst;
@@ -348,8 +366,10 @@ This can be observed in parameter lists, function definitions, and @reference:sc
 #[test]
 fn Test_Typst_Tutorial_Template_File()
 {
-    let Path = "E:\\Typst\\docs\\content\\tutorial\\4-template.typ";
-    if let Ok(Content) = std::fs::read_to_string(Path)
+    let Some(Path) = ResolveTypstCorpusFile( & ["docs", "content", "tutorial", "4-template.typ"])
+    else
+    { eprintln!("Skipping 4-template.typ corpus test (set TYPST_CORPUS_DIR to run)."); return ; };
+    if let Ok(Content) = std::fs::read_to_string( & Path)
     {
         let mut Config = Config_Settings:: default();
         Config.Language = Source_Language::Typst;
@@ -436,4 +456,295 @@ fn Test_Typst_CLI_Zero_Log_Spam_Default_And_FailSafe()
     assert_eq!(UnchangedBroken, BrokenInput, "Invalid Typst file must remain untouched on disk");
 
     let _ = std::fs::remove_dir_all( & TempDir);
+}
+
+#[test]
+fn Test_Typst_Raw_Block_Example_And_Typ_Formatting()
+{
+    let Input = r####"= Examples
+
+```example
+#let Add(a, b) = {
+  a + b
+}
+```
+
+```typ
+#let LongCompute(alpha, beta, gamma, delta) = {
+  let items = (alpha, beta, gamma, delta, "extra-long-item-to-force-expansion")
+  if items.len() > 0 {
+    items.map(x => { str(x) + "-long-item-for-canvas-limit" })
+  }
+}
+```
+
+```typst
+#let Pair = (1,
+  2,
+)
+```
+
+Inline `#let InlineK = { 1 }` stays untouched.
+
+```
+#let Unlabeled = {
+  1
+}
+```
+
+```rust
+fn main() {
+  println!("untouched");
+}
+```
+"####;
+
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 80;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("Typst raw block example/typ/typst 4-gate check failed");
+
+    assert!(Formatted.contains("```example\n#let Add(a, b) = { a + b }\n```"), "Got:\n{}", Formatted);
+    assert!(Formatted.contains("#let LongCompute(alpha, beta, gamma, delta) =\n{"), "Got:\n{}", Formatted);
+    assert!(Formatted.contains("    if items.len() > 0\n    {"), "Got:\n{}", Formatted);
+    assert!(Formatted.contains("```typst\n#let Pair = (1, 2)\n```"), "Got:\n{}", Formatted);
+    assert!(Formatted.contains("Inline `#let InlineK = { 1 }` stays untouched."));
+    assert!(Formatted.contains("```\n#let Unlabeled = {\n  1\n}\n```"));
+    assert!(Formatted.contains("```rust\nfn main() {\n  println!(\"untouched\");\n}\n```"));
+}
+
+#[test]
+fn Test_Typst_Raw_Block_Code_Mode_Typc_And_Examplec()
+{
+    let Input = r####"```examplec
+let DoubleSum(x) = {
+  let y = x + 1
+  y * 2
+}
+```
+
+```typc
+// compute list
+let compute(alpha, beta, gamma, delta) = {
+  let items = (alpha, beta, gamma, delta, "exceeds-width-limit-70-chars-inside-code-fence")
+  items
+}
+```
+
+```typc
+// comment only
+```
+
+```typc let SingleLine(x) = { x + 1 }```
+"####;
+
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 70;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("Typst raw block examplec/typc 4-gate check failed");
+
+    assert!(Formatted.contains("```examplec\nlet DoubleSum(x) = { let y = x + 1; y * 2 }\n```"), "Got:\n{}", Formatted);
+    assert!(Formatted.contains("```typc\n// compute list\nlet compute(alpha, beta, gamma, delta) =\n{"), "Got:\n{}", Formatted);
+    assert!(Formatted.contains("```typc\n// comment only\n```"), "Trailing comment must not insert phantom blank line:\n{}", Formatted);
+    assert!(Formatted.contains("```typc let SingleLine(x) = { x + 1 }```"), "Single-line fenced raw must stay untouched:\n{}", Formatted);
+}
+
+#[test]
+fn Test_Typst_Raw_Block_Indented_Inside_List_And_Function()
+{
+    let Input = r#####"- First item:
+
+  ```example
+  #let Small(a, b) = {
+    a + b
+  }
+  ```
+
+#block[
+  ````example
+  #let Wrap(alpha, beta, gamma, delta) = {
+    let items = (alpha, beta, gamma, delta, "extra-long-payload-to-force-array-expansion-inside-indented-raw")
+    items
+  }
+  ````
+]
+"#####;
+
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 80;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("Indented Typst raw block 4-gate check failed");
+
+    assert!(Formatted.contains("  ```example\n  #let Small(a, b) = { a + b }\n  ```"), "Got:\n{}", Formatted);
+    assert!(Formatted.contains("    ````example\n    #let Wrap(alpha, beta, gamma, delta) =\n    {\n"), "Got:\n{}", Formatted);
+    assert!(Formatted.contains("    ````\n]"), "Got:\n{}", Formatted);
+}
+
+#[test]
+fn Test_Typst_Raw_Block_Syntax_Error_And_Doc_Harness_Preserved()
+{
+    let Input = r####"```example
+#let Broken( = {
+  unclosed(
+```
+
+```typ
+#let Polyfill = if "x" in std { x } else { none }
+
+...
+```
+
+```example
+>>> #set page(margin: (left: 3em))
+#let Special(t) = {
+  t
+}
+
+<<< $ chevron.l(x) $
+>>> $ chevron.l (x) $
+```
+
+```typ
+#let CleanAfterInvalid(x) = {
+  x + 1
+}
+```
+"####;
+
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 160;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("Mixed broken/doc-harness/valid Typst raw block 4-gate check failed");
+
+    assert!(Formatted.contains("```example\n#let Broken( = {\n  unclosed(\n```"), "Syntax-error raw block must stay untouched");
+    assert!(Formatted.contains("```typ\n#let Polyfill = if \"x\" in std { x } else { none }\n\n...\n```"), "Ellipsis doc snippet must stay untouched");
+    assert!
+    (
+        Formatted.contains("```example\n>>> #set page(margin: (left: 3em))\n#let Special(t) = {\n  t\n}\n\n<<< $ chevron.l(x) $\n>>> $ chevron.l (x) $\n```"),
+        "Doc-harness >>>/<<< block must remain byte-for-byte untouched"
+    );
+    assert!(Formatted.contains("```typ\n#let CleanAfterInvalid(x) = { x + 1 }\n```"), "Valid Typst raw block after invalid block must still format");
+}
+
+#[test]
+fn Test_Typst_Contextual_Call_And_For_Header_Compliance()
+{
+    let Input = r#"#{
+  context big-nav-button(
+    icon: "tutorial-c",
+    href: "https://example.org/tutorial",
+    title: "Tutorial",
+    description: [Step-by-step guide to help you get started.],
+  )
+}
+
+#for c in (
+  red,
+  red.lighten(10%),
+  luma(50%),
+  cmyk(10%, 20%, 30%, 40%),
+  oklab(27%, 20%, -3%, 50%),
+  color.linear-rgb(20%, 30%, 40%, 50%),
+  color.hsl(20deg, 10%, 20%),
+  color.hsv(30deg, 20%, 30%),
+) {
+  html.link(color: c)
+}
+
+#let variant = rect.with(width: 20pt, height: 10pt)
+#let items = for (i, item) in (
+  variant(stroke: none),
+  variant(),
+  variant(fill: none),
+  variant(stroke: 2pt),
+  variant(stroke: eastern),
+  variant(stroke: eastern + 2pt),
+  variant(fill: eastern),
+  variant(fill: eastern, stroke: none),
+).enumerate() {
+  (i, item)
+}
+"#;
+
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 100;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("Contextual call & for-loop header 4-gate check failed");
+
+    assert!(Formatted.contains("    context big-nav-button\n    ("), "Expected detached paren after context call:\n{}", Formatted);
+    assert!(Formatted.contains("#for c in (\n"), "Parser forbids newline after `in` before `(`:\n{}", Formatted);
+    assert!(Formatted.contains("#let items = for (i, item) in (\n"), "Parser forbids newline after `in` before `(` on chained iterable:\n{}", Formatted);
+}
+
+#[test]
+fn Test_Typst_Contextual_Sole_CodeBlock_Arg_And_ContentBlock_Trailing_Compliance()
+{
+    let Input = r#"#let c = counter("hi")
+#context c.update({
+  // Hint: keep comments to prevent monolith collapse
+  let v = c.final()
+  v + (1 + v.last() * 2,)
+})
+
+#let fs = state("fader", red)
+#let trait(title) = block[
+  #context text(fill: fs.get())[
+    *#title:* #lorem(1)
+  ]
+  #fs.update(color => color.lighten(30%))
+]
+
+#context text(
+  fill: fs.get(),
+  size: 10pt,
+  weight: "bold",
+  style: "italic",
+  tracking: 0.5pt,
+  spacing: 100%,
+)[
+  *Styled:* #lorem(1)
+]
+"#;
+
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Typst;
+    Config.Canvas_Width = 100;
+
+    let Formatted = lafs::languages::typst::Typst_Formatter::FormatAndVerifyAllGates(Input, & Config)
+        .expect("Contextual sole CodeBlock arg & trailing ContentBlock 4-gate check failed");
+
+    assert!
+    (
+        Formatted.contains("#context c.update\n(\n    {"),
+        "Expected expanded Args wrapper around sole CodeBlock inside context call:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("    #context text(fill: fs.get())[\n"),
+        "Expected trailing ContentBlock to stay attached after context call:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains("#context text\n(\n"),
+        "Expected multiline paren args inside context call to remain detached:\n{}",
+        Formatted
+    );
+    assert!
+    (
+        Formatted.contains(")[\n    *Styled:* #lorem(1)\n]"),
+        "Expected trailing ContentBlock after multiline context call parens to stay attached:\n{}",
+        Formatted
+    );
 }

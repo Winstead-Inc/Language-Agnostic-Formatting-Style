@@ -147,17 +147,38 @@ fn RunCorpusDir(Root: & Path, Label: & str, Config: & Config_Settings) -> Corpus
 #[test]
 fn Test_Typst_Corpus_Four_Gate_Torture()
 {
-    let DocsDir = Path::new (r"E:\Typst\docs");
-    let SuiteDir = Path::new (r"E:\Typst\tests\suite");
-    assert!(DocsDir.exists(), "Expected E:\\Typst\\docs to exist");
-    assert!(SuiteDir.exists(), "Expected E:\\Typst\\tests\\suite to exist");
+    let CorpusRoot: Option<PathBuf> = std::env::var_os("TYPST_CORPUS_DIR")
+        .filter(| V | ! V.is_empty())
+        .map(PathBuf::from)
+        .or_else(||
+        {
+            let Sibling = PathBuf::from("../Typst");
+            if Sibling.join("docs").is_dir() && Sibling.join("tests").join("suite").is_dir()
+            { Some(Sibling) }
+            else
+            { None }
+        });
+
+    let Some(Root) = CorpusRoot else
+    {
+        eprintln!("Skipping Typst corpus 4-gate test (set TYPST_CORPUS_DIR to a local Typst checkout to run).");
+        return ;
+    };
+
+    let DocsDir = Root.join("docs");
+    let SuiteDir = Root.join("tests").join("suite");
+    if ! DocsDir.is_dir() || ! SuiteDir.is_dir()
+    {
+        eprintln!("Skipping Typst corpus 4-gate test (expected docs/ and tests/suite/ under {}).", Root.display());
+        return ;
+    }
 
     let mut Config = Config_Settings::default();
     Config.Language = Source_Language::Typst;
     Config.Canvas_Width = 160;
 
-    let DocsStats = RunCorpusDir(DocsDir, "docs", & Config);
-    let SuiteStats = RunCorpusDir(SuiteDir, "tests/suite", & Config);
+    let DocsStats = RunCorpusDir( & DocsDir, "docs", & Config);
+    let SuiteStats = RunCorpusDir( & SuiteDir, "tests/suite", & Config);
 
     println!("=== CORPUS ACCOUNTING (Canvas=160) ===");
     println!
