@@ -352,12 +352,13 @@ impl <'a> JS_Lexer<'a>
             if Ch.is_alphabetic() || Ch == '_' || Ch == '$'
             {
                 let IdentText = self.ScanIdentifier();
-                let IsKw = IsJSKeyword( & IdentText);
+                let PrecededByDot = RawTokens.iter().rev().find( | T | ! T.IsTrivia() && ! T.IsComment()).map_or(false, | T | T.Text == "." || T.Text == "?.");
+                let IsKw = ! PrecededByDot && IsJSKeyword( & IdentText);
                 let Kind = if IsKw { Token_Kind::Keyword(IdentText.clone()) } else { Token_Kind::Identifier(IdentText.clone()) };
                 // Expression context tracking
                 if IsKw
                 {
-                    self.Expects_Expression = matches!(IdentText.as_str(), "return" | "throw" | "yield" | "case" | "typeof" | "delete" | "void" | "in" | "instanceof" | "of" | "new" | "await");
+                    self.Expects_Expression = matches!(IdentText.as_str(), "return" | "throw" | "yield" | "case" | "typeof" | "delete" | "void" | "in" | "instanceof" | "of" | "new" | "await" | "else" | "do");
                 }
                 else { self.Expects_Expression = false; }
 
@@ -443,7 +444,7 @@ impl <'a> JS_Lexer<'a>
                 }
                 if self.In_JSX_Tag_Header > 0 && self.JSX_Brace_Depth == 0 && ! self.Expects_Expression
                 { self.JSX_Generic_Depth += 1; }
-                else if self.Expects_Expression || self.JSX_Element_Depth > 0
+                else if self.Language != Source_Language::TypeScript && (self.Expects_Expression || self.JSX_Element_Depth > 0)
                 {
                     let mut Offset = 0;
                     while let Some(Ws) = self.PeekAhead(Offset)
@@ -497,7 +498,7 @@ impl <'a> JS_Lexer<'a>
                             let is_kw = IsJSKeyword( & Name);
                             (is_arrow, is_kw)
                         };
-                        if ! IsGenericArrow && ! IsKeyword
+                        if ! IsGenericArrow && ! IsKeyword && self.IsValidJsxTagHeaderLookahead(Offset)
                         {
                             for _ in 0..Offset { self.Advance(); }
                             self.In_JSX_Tag_Header += 1;
@@ -511,10 +512,14 @@ impl <'a> JS_Lexer<'a>
                 continue;
             }
 
+            let WasExpectingExpr = self.Expects_Expression;
             let OpText = self.ScanOperator();
             RawTokens.push(Token_Info::New(Token_Kind::Operator(OpText.clone()), OpText.clone(), StartLine, StartCol, PrecedingNewlines,));
             PrecedingNewlines = 0;
-            self.Expects_Expression = true;
+            if (OpText == "++" || OpText == "--") && ! WasExpectingExpr
+            { self.Expects_Expression = false; }
+            else
+            { self.Expects_Expression = true; }
         }
         // Post-process generic angle brackets in TypeScript
         if self.Language.SupportsAngleGenerics() { ResolveJSAngleBrackets( & mut RawTokens, self.Language); }
@@ -760,10 +765,15 @@ impl <'a> JS_Lexer<'a>
             ('?', Some('?'))
             =>
             { Result.push(self.Advance().unwrap()); if self.Peek() == Some('=') { Result.push(self.Advance().unwrap()); } }
-            ('<', Some('<'))
-            | ('>', Some('>')) =>
+            ('<', Some('<')) =>
             {
                 Result.push(self.Advance().unwrap());
+                if self.Peek() == Some('=') { Result.push(self.Advance().unwrap()); }
+            }
+            ('>', Some('>')) =>
+            {
+                Result.push(self.Advance().unwrap());
+                if self.Peek() == Some('>') { Result.push(self.Advance().unwrap()); }
                 if self.Peek() == Some('=') { Result.push(self.Advance().unwrap()); }
             }
             ('<', Some('='))
@@ -798,6 +808,103 @@ impl <'a> JS_Lexer<'a>
 
         Result
     }
+
+    /// Verifies that a tentative `<` opens a syntactically plausible JSX tag header
+    /// rather than a relational `<` comparison followed by `>` later in an expression.
+    fn IsValidJsxTagHeaderLookahead( & self, StartOffset: usize) -> bool
+    {
+        let mut Idx = StartOffset;
+        let mut BraceDepth: usize = 0;
+        let mut AngleDepth: usize = 0;
+
+        while let Some(C) = self.PeekAhead(Idx)
+        {
+            if C == '"' || C == '\''
+            {
+                let Quote = C;
+                Idx += 1;
+                while let Some(Sc) = self.PeekAhead(Idx)
+                {
+                    if Sc == '\\' { Idx += 2; continue ; }
+                    Idx += 1;
+                    if Sc == Quote || Sc == '\n' || Sc == '\r' { break ; }
+                }
+                continue;
+            }
+            if C == '`'
+            {
+                Idx += 1;
+                let mut TemplateBraceDepth: usize = 0;
+                while let Some(Tc) = self.PeekAhead(Idx)
+                {
+                    if Tc == '\\' { Idx += 2; continue ; }
+                    if Tc == '$' && self.PeekAhead(Idx + 1) == Some('{')
+                    {
+                        TemplateBraceDepth += 1;
+                        Idx += 2;
+                        continue;
+                    }
+                    if TemplateBraceDepth > 0
+                    {
+                        if Tc == '{' { TemplateBraceDepth += 1; }
+                        else if Tc == '}' { TemplateBraceDepth -= 1; }
+                        Idx += 1;
+                        continue;
+                    }
+                    Idx += 1;
+                    if Tc == '`' { break ; }
+                }
+                continue;
+            }
+            if C == '/' && self.PeekAhead(Idx + 1) == Some('/')
+            {
+                Idx += 2;
+                while let Some(Cc) = self.PeekAhead(Idx) { Idx += 1; if Cc == '\n' { break ; } }
+                continue;
+            }
+            if C == '/' && self.PeekAhead(Idx + 1) == Some('*')
+            {
+                Idx += 2;
+                while let Some(Cc) = self.PeekAhead(Idx)
+                {
+                    if Cc == '*' && self.PeekAhead(Idx + 1) == Some('/') { Idx += 2; break ; }
+                    Idx += 1;
+                }
+                continue;
+            }
+
+            if BraceDepth > 0
+            {
+                if C == '{' { BraceDepth += 1; }
+                else if C == '}' { BraceDepth -= 1; }
+                Idx += 1;
+                continue;
+            }
+
+            if C == '{' { BraceDepth += 1; Idx += 1; continue ; }
+            if C == '}' || C == ';' || C == ')' || C == ']' { return false; }
+            if C == ',' && AngleDepth == 0 { return false; }
+            if (C == '&' && self.PeekAhead(Idx + 1) == Some('&'))
+            || (C == '|' && self.PeekAhead(Idx + 1) == Some('|'))
+            || (C == '=' && self.PeekAhead(Idx + 1) == Some('='))
+            || (C == '!' && self.PeekAhead(Idx + 1) == Some('='))
+            || (C == '<' && matches!(self.PeekAhead(Idx + 1), Some('=') | Some('<')))
+            { return false; }
+
+            if C == '<' { AngleDepth += 1; Idx += 1; continue ; }
+            if C == '/' && self.PeekAhead(Idx + 1) == Some('>') { return true; }
+            if C == '>'
+            {
+                if AngleDepth > 0 { AngleDepth -= 1; Idx += 1; continue ; }
+                let mut AfterGt = Idx + 1;
+                while let Some(Ws) = self.PeekAhead(AfterGt)
+                { if Ws == ' ' || Ws == '\t' { AfterGt += 1; } else { break ; } }
+                return self.PeekAhead(AfterGt) != Some('(');
+            }
+            Idx += 1;
+        }
+        false
+    }
 }
 
 fn IsJSKeyword(Text: & str) -> bool
@@ -822,7 +929,7 @@ fn OutputEndsWithControlKeyword(Output: & str) -> bool
             let PrefixLen = Output.len() - Kw.len();
             if PrefixLen == 0 { return true; }
             if let Some(Ch) = Output[..PrefixLen].chars().last()
-            { if ! Ch.is_alphanumeric() && Ch != '_' && Ch != '$' { return true; } }
+            { if ! Ch.is_alphanumeric() && Ch != '_' && Ch != '$' && Ch != '.' && Ch != '#' { return true; } }
         }
     }
 
@@ -892,6 +999,7 @@ fn ResolveJSAngleBrackets(Tokens: & mut Vec<Token_Info>, Language: Source_Langua
         let mut ParenDepth: usize = 0;
         let mut BracketDepth: usize = 0;
         let mut BraceDepth: usize = 0;
+        let mut SplitTargets: Vec<(usize, usize)> = Vec:: new ();
 
         while J < Tokens.len()
         {
@@ -918,15 +1026,12 @@ fn ResolveJSAngleBrackets(Tokens: & mut Vec<Token_Info>, Language: Source_Langua
             else if Tokens[J].Text.chars().all( | c | c == '>') && Tokens[J].Text.len() > 1 && Depth >= 1
             {
                 let Count = Tokens[J].Text.len();
-                let Tok = Tokens[J].clone();
-                Tokens[J].Kind = Token_Kind::Operator(">".to_string());
-                Tokens[J].Text = ">".to_string();
-                for Offset in 1..Count
-                {
-                    Tokens.insert(J + Offset, Token_Info::New(Token_Kind::Operator(">".to_string()), ">".to_string(), Tok.Line, Tok.Column + Offset, 0));
-                }
-                Depth -= 1;
-                if Depth == 0 && ParenDepth == 0 && BracketDepth == 0 && BraceDepth == 0 { MatchIndex = Some(J); break ; }
+                if Depth < Count
+                { ContainsInvalidTypeToken = true; break ; }
+                SplitTargets.push((J, Count));
+                Depth -= Count;
+                if Depth == 0 && ParenDepth == 0 && BracketDepth == 0 && BraceDepth == 0
+                { MatchIndex = Some(J); break ; }
             }
             else if Profile.IsTentativeAngleTokenRejected(TText, ParenDepth, BraceDepth, BracketDepth)
             { ContainsInvalidTypeToken = true; break ; }
@@ -947,8 +1052,21 @@ fn ResolveJSAngleBrackets(Tokens: & mut Vec<Token_Info>, Language: Source_Langua
 
             if FollowValid
             {
+                let mut TotalInserted = 0;
+                for (SplitIdx, Count) in SplitTargets.into_iter().rev()
+                {
+                    let Tok = Tokens[SplitIdx].clone();
+                    Tokens[SplitIdx].Kind = Token_Kind::Operator(">".to_string());
+                    Tokens[SplitIdx].Text = ">".to_string();
+                    for Offset in 1..Count
+                    {
+                        Tokens.insert(SplitIdx + Offset, Token_Info::New(Token_Kind::Operator(">".to_string()), ">".to_string(), Tok.Line, Tok.Column + Offset, 0));
+                    }
+                    TotalInserted += Count - 1;
+                }
+                let FinalM = M + TotalInserted;
                 Tokens[I].Kind = Token_Kind::Open_Delim(Container_Kind::Angle);
-                Tokens[M].Kind = Token_Kind::Close_Delim(Container_Kind::Angle);
+                Tokens[FinalM].Kind = Token_Kind::Close_Delim(Container_Kind::Angle);
             }
         }
         I += 1;
@@ -1261,7 +1379,7 @@ impl JS_Container_Builder
 
                     if ! Token.IsTrivia() && ! Token.IsComment()
                     {
-                        LastSignificantWasReturn = matches!(Token.Text.as_str(), "return" | "throw" | "yield" | "default")
+                        LastSignificantWasReturn = matches!(Token.Kind, Token_Kind::Keyword(ref K) if matches!(K.as_str(), "return" | "throw" | "yield" | "default"))
                         || (Token.Text == "*" && LastSignificantWasReturn);
                     }
 
@@ -1565,7 +1683,15 @@ impl <'a> JS_Emitter<'a>
         }
     }
 
-    fn EmitRaw( & mut self, Text: & str) { self.Output.push_str(Text); self.Current_Line_Len += Text.len(); self.Line_Has_Content = true; }
+    fn EmitRaw( & mut self, Text: & str)
+    {
+        self.Output.push_str(Text);
+        if Text.contains('\n')
+        { self.Current_Line_Len = Text.rsplit('\n').next().map_or(0, | L | L.len()); }
+        else
+        { self.Current_Line_Len += Text.len(); }
+        self.Line_Has_Content = true;
+    }
 
     fn EmitSpace( & mut self)
     {
@@ -1590,8 +1716,8 @@ impl <'a> JS_Emitter<'a>
                 JS_Syntax_Node::Token(prev_t) =>
                 {
                     let is_preceding_kw = matches!(prev_t.Text.as_str(), "return" | "default" | "yield" | "case" | "await" | "typeof");
-                    if (matches ! (prev_t.Kind, Token_Kind::Identifier(_) | Token_Kind::Number(_) | Token_Kind::String_Lit(_)) && ! is_preceding_kw)
-                    || matches!(prev_t.Text.as_str(), ")" | "]" | "++" | "--")
+                    if (matches ! (prev_t.Kind, Token_Kind::Identifier(_) | Token_Kind::Number(_) | Token_Kind::String_Lit(_) | Token_Kind::Template_Lit(_) | Token_Kind::Regex_Lit(_)) && ! is_preceding_kw)
+                    || matches!(prev_t.Text.as_str(), "this" | "super" | "true" | "false" | "null" | ")" | "]" | "++" | "--")
                     { return None; }
                 }
                 JS_Syntax_Node::Container(prev_c) => { if prev_c.Kind == Container_Kind::Paren || prev_c.Kind == Container_Kind::Bracket { return None; } }
@@ -1658,10 +1784,11 @@ impl <'a> JS_Emitter<'a>
 
         let HeaderEnd = HeaderEndIndex?;
 
-        // A JSX tag header cannot contain the `extends` keyword
+        // A JSX tag header cannot contain the `extends` keyword or binary/statement delimiters
         for n in & Nodes[Index..=HeaderEnd]
         {
-            if let JS_Syntax_Node::Token(t) = n { if t.Text == "extends" { return None; } }
+            if let JS_Syntax_Node::Token(t) = n
+            { if matches!(t.Text.as_str(), "extends" | ";" | "&&" | "||" | "==" | "!=" | "===" | "!==") { return None; } }
         }
         // A JSX tag header closed by `>` cannot be immediately followed by `(` (e.g. `<T>(props) =>`)
         if ! IsSelfClosing && HeaderEnd + 1 < Nodes.len()
@@ -1881,7 +2008,7 @@ impl <'a> JS_Emitter<'a>
                     { InPropertyValue = false; }
 
                     if C.Tail_Glue.iter().any( | g | g.Text == ",") && EffectiveLevel > 0
-                    { self.WriteNewline(); }
+                    { self.EnsureNewline(); }
 
                     if C.Kind == Container_Kind::Bracket && C.Tail_Glue.iter().any( | g | g.Text == ":")
                     {
@@ -1981,9 +2108,9 @@ impl <'a> JS_Emitter<'a>
 
         if let Token_Kind::Template_Lit(ref Text) = & Token.Kind
         {
-            if Text.starts_with("`\n")
+            if Text.starts_with("`\n") && ! Self::PrecedingNonTriviaIsASIBreak(Nodes, Index)
             {
-                self.WriteNewline();
+                self.EnsureNewline();
                 self.EmitIndent(Level + self.JSX_Depth);
                 self.EmitRaw("`");
                 let Rest = & Text[1..];
@@ -2059,7 +2186,7 @@ impl <'a> JS_Emitter<'a>
         }
 
         let PrecededByAssignment = Index > 0 && match & Nodes[Index - 1]
-        { JS_Syntax_Node::Token(t) => matches ! (t.Text.as_str(), "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "**=" | "??=" | "&&=" | "||="), _ => false, };
+        { JS_Syntax_Node::Token(t) => matches ! (t.Text.as_str(), "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "**=" | "??=" | "&&=" | "||=" | "<<=" | ">>=" | ">>>=" | "&=" | "|=" | "^="), _ => false, };
 
         if Token.Text == "=>"
         { if ! self.Output.ends_with(' ') { self.EmitSpace(); } }
@@ -2092,6 +2219,19 @@ impl <'a> JS_Emitter<'a>
                 { let extra = max - attr_len; for _ in 0..extra { self.EmitRaw(" "); } }
             }
             self.Current_JSX_Attr_Name_Len = None;
+        }
+
+        if Token.Text == ";" && self.Line_Has_Content && self.Output.ends_with(' ')
+        {
+            let LastLine = self.Output.rsplit('\n').next().unwrap_or("");
+            if ! LastLine.trim().is_empty()
+            {
+                while self.Output.ends_with(' ')
+                {
+                    self.Output.pop();
+                    self.Current_Line_Len = self.Current_Line_Len.saturating_sub(1);
+                }
+            }
         }
 
         self.EmitRaw( & Token.Text);
@@ -2127,8 +2267,12 @@ impl <'a> JS_Emitter<'a>
                 K.as_str(), "if" | "while" | "for" | "switch" | "catch" | "with" | "return" | "throw" | "yield" | "case" | "new" | "typeof" | "void" | "delete" | "as" | "from" | "export" | "import" | "const" | "let" | "var" | "function" | "class" | "interface" | "type" | "enum" | "extends" | "implements" | "async" | "await" | "default" | "else" | "readonly" | "infer" | "keyof" | "in"
             )
             {
-                let NextIsPunct = Index + 1 < Nodes.len() && match & Nodes[Index + 1] { JS_Syntax_Node::Token(nt) => matches ! (nt.Text.as_str(), ":" | ";" | "," | ")" | "]" | ">"), _ => false, };
-                if ! NextIsPunct { self.EmitSpace(); }
+                let PrecededByDot = Self::PrevNonTriviaToken(Nodes, Index).map_or(false, | (_, pt) | pt.Text == "." || pt.Text == "?.");
+                let NextIsPunct = Self::NextNonTriviaToken(Nodes, Index).map_or
+                (
+                    false, | nt | matches!(nt.Text.as_str(), ":" | ";" | "," | ")" | "]" | "}" | ">" | "." | "?.")
+                );
+                if ! PrecededByDot && ! NextIsPunct { self.EmitSpace(); }
             }
         }
         else if let Token_Kind::Operator(Op) = & Token.Kind
@@ -2136,7 +2280,7 @@ impl <'a> JS_Emitter<'a>
             if matches!
             (
                 Op.as_str(),
-                "<" | ">" | "=" | "=>" | "===" | "!==" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "??" | "??=" | "&&=" | "||=" | "+=" | "-=" | "*=" | "/=" | "%=" | "**=" | "&=" | "|=" | "^=" | "<<" | ">>" | ">>>" | "+" | "-" | "*" | "/" | "%" | "**" | "&" | "|" | "^"
+                "<" | ">" | "=" | "=>" | "===" | "!==" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "??" | "??=" | "&&=" | "||=" | "+=" | "-=" | "*=" | "/=" | "%=" | "**=" | "&=" | "|=" | "^=" | "<<" | ">>" | ">>>" | "<<=" | ">>=" | ">>>=" | "+" | "-" | "*" | "/" | "%" | "**" | "&" | "|" | "^"
             )
             {
                 if Op == "<" && IsJsxTag
@@ -2153,6 +2297,73 @@ impl <'a> JS_Emitter<'a>
         }
     }
 
+    fn PrevNonTriviaToken(Nodes: & [JS_Syntax_Node], Index: usize) -> Option<(usize, & Token_Info)>
+    {
+        for I in (0..Index).rev()
+        {
+            match & Nodes[I]
+            {
+                JS_Syntax_Node::Token(T) => { if ! T.IsTrivia() && ! T.IsComment() { return Some((I, T)); } }
+                JS_Syntax_Node::Container(_) => return None,
+            }
+        }
+        None
+    }
+
+    fn NextNonTriviaToken(Nodes: & [JS_Syntax_Node], Index: usize) -> Option< & Token_Info>
+    {
+        for Node in & Nodes[Index + 1..]
+        {
+            match Node
+            {
+                JS_Syntax_Node::Token(T) => { if ! T.IsTrivia() && ! T.IsComment() { return Some(T); } }
+                JS_Syntax_Node::Container(_) => return None,
+            }
+        }
+        None
+    }
+
+    /// Returns true if the preceding non-trivia token is `return`, `throw`, `yield`, or `yield *`,
+    /// where inserting a newline before a template literal triggers JavaScript ASI or a syntax error.
+    fn PrecedingNonTriviaIsASIBreak(Nodes: & [JS_Syntax_Node], Index: usize) -> bool
+    {
+        let mut SawStar = false;
+        for Node in Nodes[..Index].iter().rev()
+        {
+            match Node
+            {
+                JS_Syntax_Node::Token(T) =>
+                {
+                    if T.IsTrivia() || T.IsComment() { continue ; }
+                    if T.Text == "*" && ! SawStar { SawStar = true; continue ; }
+                    return matches!(T.Kind, Token_Kind::Keyword(ref K) if matches!(K.as_str(), "return" | "throw" | "yield"));
+                }
+                JS_Syntax_Node::Container(_) => return false,
+            }
+        }
+        false
+    }
+
+    fn NodeBeforeIsPostfixOperand(Nodes: & [JS_Syntax_Node], OpIndex: usize) -> bool
+    {
+        if OpIndex == 0 { return false; }
+        for I in (0..OpIndex).rev()
+        {
+            match & Nodes[I]
+            {
+                JS_Syntax_Node::Token(T) =>
+                {
+                    if T.IsTrivia() || T.IsComment() { continue ; }
+                    return matches!(T.Kind, Token_Kind::Identifier(_) | Token_Kind::Number(_) | Token_Kind::String_Lit(_) | Token_Kind::Template_Lit(_))
+                    || matches!(T.Text.as_str(), ")" | "]" | "this" | "super");
+                }
+                JS_Syntax_Node::Container(C) =>
+                { return matches!(C.Kind, Container_Kind::Paren | Container_Kind::Bracket); }
+            }
+        }
+        false
+    }
+
     fn EmitSpaceBeforeToken( & mut self, Token: & Token_Info, Nodes: & [JS_Syntax_Node], Index: usize)
     {
         // Postfix ++ / --
@@ -2164,7 +2375,7 @@ impl <'a> JS_Emitter<'a>
         }
 
         let IsJsxTag = Token.Text == "<" && Self::InspectJsxTag(Nodes, Index).is_some();
-        if (Token.Text == "<" || Token.Text == "</") && Index > 0
+        if ((Token.Text == "<" && IsJsxTag) || Token.Text == "</") && Index > 0
         { if matches ! ( & Nodes[Index - 1], JS_Syntax_Node::Token(ref prev_t) if matches ! (prev_t.Kind, Token_Kind::String_Lit(_))) { return ; } }
         if IsJsxTag
         { if self.Output.ends_with('(') || self.Output.ends_with('[') || self.Output.ends_with('{') { return ; } }
@@ -2172,14 +2383,14 @@ impl <'a> JS_Emitter<'a>
         && Index > 0
         && matches!
         (
-            & Nodes[Index - 1], JS_Syntax_Node::Token(ref prev_t) if matches!(prev_t.Kind, Token_Kind::Identifier(_)) || matches!(prev_t.Text.as_str(), ")" | "]" | ">")
+            & Nodes[Index - 1], JS_Syntax_Node::Token(ref prev_t) if matches!(prev_t.Kind, Token_Kind::Identifier(_)) || matches!(prev_t.Text.as_str(), ")" | "]" | ">" | "this" | "super")
         )
         { return ; }
         if matches!(Token.Kind, Token_Kind::String_Lit(_)) && self.Output.ends_with('}')
         { return ; }
         if matches!(Token.Kind, Token_Kind::Template_Lit(_))
         {
-            if self.Output.ends_with(':') || self.Output.ends_with('?') || self.Output.ends_with('=')
+            if self.Output.ends_with(':') || self.Output.ends_with('?') || self.Output.ends_with('=') || self.Output.ends_with("*/")
             { self.EmitSpace(); }
             return ;
         }
@@ -2190,21 +2401,24 @@ impl <'a> JS_Emitter<'a>
         if self.Output.ends_with('<') && (self.In_JSX_Tag_Header || IsJsxTag) { return ; }
         if self.Output.ends_with('#') { return ; }
         if self.Output.ends_with("${") { return ; }
+        if let Some((PrevIdx, PrevTok)) = Self::PrevNonTriviaToken(Nodes, Index)
+        {
+            if PrevTok.Text == "~" { return ; }
+            if PrevTok.Text == "!"
+            {
+                let PrecededByOperand = Self::NodeBeforeIsPostfixOperand(Nodes, PrevIdx);
+                let NextIsBinaryOp = (matches!(Token.Kind, Token_Kind::Operator(_)) && ! matches!(Token.Text.as_str(), "!" | "~" | "++" | "--"))
+                || matches!(Token.Text.as_str(), "as" | "satisfies" | "in" | "instanceof" | "?" | ":");
+                if ! (PrecededByOperand && NextIsBinaryOp)
+                { return ; }
+            }
+        }
         if (Token.Text == ">" || Token.Text == "</") && self.In_JSX_Tag_Header { return ; }
         if Token.Text == "</" { return ; }
-        if Token.Text == ">" &&
-        (
-            self.In_JSX_Tag_Header || self.In_JSX_Closing_Tag ||
-            (
-                Index > 0 && matches!
-                (
-                    & Nodes[Index - 1], JS_Syntax_Node::Token(ref pt) if IsHtmlTagName( & pt.Text) || pt.Text.chars().next().map_or(false, | c | c.is_uppercase()) || pt.Text == "/" || pt.Text == "="
-                )
-            )
-        )
+        if Token.Text == ">" && (self.In_JSX_Tag_Header || self.In_JSX_Closing_Tag)
         { return ; }
         if Token.Text == "/>" { self.EmitSpace(); return ; }
-        if self.Output.ends_with('>') && ! self.Output.ends_with(" >") && ! self.Output.ends_with("=>") && ! self.Output.ends_with("->")
+        if self.Output.ends_with('>') && ! self.Output.ends_with(" >") && ! self.Output.ends_with(" >>") && ! self.Output.ends_with(" >>>") && ! self.Output.ends_with("=>") && ! self.Output.ends_with("->")
         {
             if self.In_JSX_Tag_Header && (Token.Text == "<" || Token.Text == "</" || Token.Text == "/>")
             { return ; }
@@ -2279,13 +2493,52 @@ impl <'a> JS_Emitter<'a>
                 { self.EmitSpace(); }
                 else
                 {
+                    let IsOperatorGtLt = self.Output.ends_with(" >")
+                    || self.Output.ends_with(" >>")
+                    || self.Output.ends_with(" >>>")
+                    || self.Output.ends_with(" =>")
+                    || self.Output.ends_with(" <")
+                    || self.Output.ends_with(" <<");
                     let LastChar = self.Output.chars().last();
-                    if let Some(Ch) = LastChar { if ! Ch.is_alphanumeric() && Ch != '_' && Ch != '$' && Ch != ')' && Ch != ']' && Ch != '.' && Ch != '<' && Ch != '>' { self.EmitSpace(); } }
+                    if let Some(Ch) = LastChar
+                    {
+                        if ! self.Output.ends_with("${")
+                        && (IsOperatorGtLt || (! Ch.is_alphanumeric() && Ch != '_' && Ch != '$' && Ch != ')' && Ch != ']' && Ch != '.' && Ch != '<' && Ch != '>' && Ch != '(' && Ch != '[' && Ch != '!' && Ch != '~'))
+                        { self.EmitSpace(); }
+                    }
                 }
             }
         }
 
         self.EmitRaw(Container.Kind.OpenGlyph());
+
+        let mut JsxOpenIndices = std::collections::HashSet:: new ();
+        let mut JsxCloseIndices = std::collections::HashSet:: new ();
+        if Container.Children.iter().any( | c | matches ! (c, JS_Syntax_Node::Token(t) if t.Text == "<" || t.Text == "</"))
+        {
+            let mut InClosingTag = false;
+            for i in 0..Container.Children.len()
+            {
+                if let JS_Syntax_Node::Token(t) = & Container.Children[i]
+                {
+                    if t.Text == "<"
+                    {
+                        if let Some(info) = Self::InspectJsxTag( & Container.Children, i)
+                        {
+                            JsxOpenIndices.insert(i);
+                            JsxCloseIndices.insert(info.HeaderEndIndex);
+                        }
+                    }
+                    else if t.Text == "</"
+                    { InClosingTag = true; }
+                    else if t.Text == ">" && InClosingTag
+                    {
+                        JsxCloseIndices.insert(i);
+                        InClosingTag = false;
+                    }
+                }
+            }
+        }
 
         let mut PrevNeedsSpace = matches!(Container.Kind, Container_Kind::Brace) && ! IsAlloy;
         for (ChildIdx, Child) in Container.Children.iter().enumerate()
@@ -2339,46 +2592,22 @@ impl <'a> JS_Emitter<'a>
                         & Container.Children[ChildIdx - 1], JS_Syntax_Node::Token(ref prev_t) if matches!(prev_t.Kind, Token_Kind::Identifier(_)) || prev_t.Text == ")"
                     );
 
-                    let IsJsxTagOpen = T.Text == "<" && ChildIdx + 1 < Container.Children.len() && match & Container.Children[ChildIdx + 1]
-                    {
-                        JS_Syntax_Node::Token(next_t) => IsHtmlTagName( & next_t.Text) || next_t.Text.chars().next().map_or(false, | c | c.is_uppercase()) || next_t.Text == ">",
-                        _ => false,
-                    };
-                    let IsJsxTagClose = (T.Text == ">" || T.Text == "/>") &&
-                    {
-                        if T.Text == "/>" { true }
-                        else if ChildIdx > 0
-                        {
-                            match & Container.Children[ChildIdx - 1]
-                            {
-                                JS_Syntax_Node::Token(pt) =>
-                                {
-                                    pt.Text == "/" || pt.Text == "=" || pt.Text == "<" || pt.Text == "</" ||
-                                    (
-                                        ChildIdx > 1 && matches!( & Container.Children[ChildIdx - 2], JS_Syntax_Node::Token(p2) if p2 .Text == "<" || p2 .Text == "</") && (IsHtmlTagName( & pt.Text) || pt.Text.chars().next().map_or(false, | c | c.is_uppercase()))
-                                    )
-                                }
-                                JS_Syntax_Node::Container(pc) => { pc.Is_JSX_Expression || matches ! (pc.Kind, Container_Kind::Brace) }
-                            }
-                        }
-                        else { false }
-                    };
+                    let IsJsxTagOpen = JsxOpenIndices.contains( & ChildIdx);
+                    let IsJsxTagClose = JsxCloseIndices.contains( & ChildIdx) || T.Text == "/>";
 
-                    let IsRelational = (T.Text == "<" && ! IsJsxTagOpen) || (T.Text == ">" && ! IsJsxTagClose && ! Container.Is_JSX_Expression);
+                    let IsRelational = (T.Text == "<" && ! IsJsxTagOpen) || (T.Text == ">" && ! IsJsxTagClose);
 
                     let PrevWasRelational = ChildIdx > 0 && match & Container.Children[ChildIdx - 1]
                     {
                         JS_Syntax_Node::Token(prev_t) =>
                         {
-                            let prev_is_jsx_tag_open = prev_t.Text == "<" && match T.Text.as_str() { name if IsHtmlTagName(name) || name.chars().next().map_or(false, | c | c.is_uppercase()) || name == ">" => true, _ => false, };
-                            let prev_is_jsx_close = (prev_t.Text == ">" || prev_t.Text == "/>") && Container.Is_JSX_Expression;
-                            (prev_t.Text == "<" && ! prev_is_jsx_tag_open)
-                            || (prev_t.Text == ">" && ! prev_is_jsx_close)
+                            (prev_t.Text == "<" && ! JsxOpenIndices.contains( & (ChildIdx - 1)))
+                            || (prev_t.Text == ">" && ! JsxCloseIndices.contains( & (ChildIdx - 1)))
                         }
                         _ => false,
                     };
 
-                    let IsPunct = T.Text == ";" || T.Text == "," || T.Text == "." || (T.Text == ":" && ! IsTernaryColon && ! self.Output.ends_with('`')) || T.Text == "?." || ( ! IsRelational && (T.Text == ">" || T.Text == "/>" || T.Text == "</")) || (T.Text == "?" && NextIsColon) || IsPostfix;
+                    let IsPunct = T.Text == ";" || T.Text == "," || T.Text == "." || (T.Text == ":" && ! IsTernaryColon && ! self.Output.ends_with('`')) || T.Text == "?." || ( ! IsRelational && (T.Text == ">" || T.Text == "</")) || (T.Text == "?" && NextIsColon) || IsPostfix;
                     let TemplateNeedsSpace = IsTemplateLit && (self.Output.ends_with('?') || self.Output.ends_with(':') || self.Output.ends_with('=') || self.Output.ends_with('{'));
                     if ((PrevNeedsSpace && ! IsPunct) || TemplateNeedsSpace || (IsTernaryColon && ! self.Output.ends_with(' ')) || PrevWasRelational || IsRelational)
                     && ! self.Output.ends_with('.')
@@ -2388,8 +2617,8 @@ impl <'a> JS_Emitter<'a>
                     && !(self.Output.ends_with('<') && ! PrevWasRelational)
                     && ! self.Output.ends_with("</")
                     && ! self.Output.ends_with('#')
-                    && !(self.Output.ends_with('>') && matches ! (T.Kind, Token_Kind::String_Lit(_)))
-                    && !((T.Text == "<" || T.Text == "</") && PrevIsStringLit)
+                    && !(self.Output.ends_with('>') && ! self.Output.ends_with(" >") && ! self.Output.ends_with(" >>") && ! self.Output.ends_with(" >>>") && ! self.Output.ends_with("=>") && matches ! (T.Kind, Token_Kind::String_Lit(_)))
+                    && !(((T.Text == "<" && IsJsxTagOpen) || T.Text == "</") && PrevIsStringLit)
                     { self.EmitSpace(); }
                     self.EmitRaw( & T.Text);
 
@@ -2397,21 +2626,28 @@ impl <'a> JS_Emitter<'a>
                     {
                         JS_Syntax_Node::Token(nt) =>
                         {
-                            let next_is_jsx_open = nt.Text == "<" && ChildIdx + 2 < Container.Children.len() && match & Container.Children[ChildIdx + 2]
-                            {
-                                JS_Syntax_Node::Token(n2) => IsHtmlTagName( & n2 .Text) || n2 .Text.chars().next().map_or(false, | c | c.is_uppercase()) || n2 .Text == ">",
-                                _ => false,
-                            };
-                            let next_is_jsx_close = (nt.Text == ">" || nt.Text == "/>") && Container.Is_JSX_Expression;
-                            (nt.Text == "<" && ! next_is_jsx_open)
-                            || (nt.Text == ">" && ! next_is_jsx_close)
+                            (nt.Text == "<" && ! JsxOpenIndices.contains( & (ChildIdx + 1)))
+                            || (nt.Text == ">" && ! JsxCloseIndices.contains( & (ChildIdx + 1)))
                         }
                         _ => false,
                     };
 
-                    let NextIsPunct = ! NextIsRelational && ChildIdx + 1 < Container.Children.len() && match & Container.Children[ChildIdx + 1] { JS_Syntax_Node::Token(nt) => matches ! (nt.Text.as_str(), ":" | ";" | "," | ")" | "]" | ">"), _ => false, };
+                    let NextIsPunct = ! NextIsRelational && ChildIdx + 1 < Container.Children.len() && match & Container.Children[ChildIdx + 1] { JS_Syntax_Node::Token(nt) => matches ! (nt.Text.as_str(), ":" | ";" | "," | ")" | "]" | ">" | "." | "?."), _ => false, };
 
-                    PrevNeedsSpace = ! NextIsPunct && ! IsJsxTagOpen && ! matches!(T.Text.as_str(), "." | "?." | "(" | "[" | "!" | "~" | "#");
+                    let IsPostfixBang = T.Text == "!"
+                    && Self::NodeBeforeIsPostfixOperand( & Container.Children, ChildIdx)
+                    && ChildIdx + 1 < Container.Children.len()
+                    && match & Container.Children[ChildIdx + 1]
+                    {
+                        JS_Syntax_Node::Token(nt) =>
+                        {
+                            (matches!(nt.Kind, Token_Kind::Operator(_)) && ! matches!(nt.Text.as_str(), "!" | "~" | "++" | "--"))
+                            || matches!(nt.Text.as_str(), "as" | "satisfies" | "in" | "instanceof" | "?" | ":")
+                        }
+                        _ => false,
+                    };
+
+                    PrevNeedsSpace = ( ! NextIsPunct && ! IsJsxTagOpen && ! matches!(T.Text.as_str(), "." | "?." | "(" | "[" | "!" | "~" | "#")) || IsPostfixBang;
                 }
                 JS_Syntax_Node::Container(Sub) =>
                 {
@@ -2421,9 +2657,9 @@ impl <'a> JS_Emitter<'a>
                     { self.EmitSpace(); }
                     let PrevIsIndexer = ChildIdx > 0 && matches!
                     (
-                        & Container.Children[ChildIdx - 1], JS_Syntax_Node::Token(ref prev_t) if matches!(prev_t.Kind, Token_Kind::Identifier(_)) || matches!(prev_t.Text.as_str(), ")" | "]" | ">")
+                        & Container.Children[ChildIdx - 1], JS_Syntax_Node::Token(ref prev_t) if matches!(prev_t.Kind, Token_Kind::Identifier(_)) || matches!(prev_t.Text.as_str(), ")" | "]" | ">" | "this" | "super")
                     );
-                    if ! IsAlloy && ! PrevIsIndexer && PrevNeedsSpace && (Sub.Kind == Container_Kind::Brace || Sub.Kind == Container_Kind::Bracket) && ! self.Output.ends_with('<')
+                    if ! IsAlloy && ! PrevIsIndexer && ! Sub.Is_JSX_Expression && PrevNeedsSpace && (Sub.Kind == Container_Kind::Brace || Sub.Kind == Container_Kind::Bracket) && ! self.Output.ends_with('<')
                     {
                         self.EmitSpace();
                     }
@@ -2606,8 +2842,6 @@ fn AreTokensEquivalent(Orig: & str, Form: & str) -> bool
     {
         return crate::types::NormalizeLineEndings(Orig.trim_end()) == crate::types::NormalizeLineEndings(Form.trim_end());
     }
-    if (Orig.starts_with('`') || Orig.ends_with('`')) && (Form.starts_with('`') || Form.ends_with('`'))
-    { return true; }
     false
 }
 
@@ -2618,6 +2852,40 @@ pub fn VerifyJSTokenEquivalence(OriginalSource: & str, FormattedSource: & str, L
 
     let mut FormattedScanner = JS_Lexer::New(FormattedSource, Language);
     let FormattedTokens = FormattedScanner.TokenizeAll();
+
+    let OrigLiterals: Vec< & str> = OriginalTokens.iter().filter_map
+    (
+        | T | match & T.Kind { Token_Kind::String_Lit(S) | Token_Kind::Template_Lit(S) => Some(S.as_str()), _ => None }
+    ).collect();
+    let FormLiterals: Vec< & str> = FormattedTokens.iter().filter_map
+    (
+        | T | match & T.Kind { Token_Kind::String_Lit(S) | Token_Kind::Template_Lit(S) => Some(S.as_str()), _ => None }
+    ).collect();
+
+    if OrigLiterals.len() != FormLiterals.len()
+    {
+        return Err
+        (
+            format!
+            (
+                "E_VERIFY(V1): Safety Gate Failed: String/Template literal count mismatch! (Original: {}, Formatted: {})", OrigLiterals.len(), FormLiterals.len()
+            )
+        );
+    }
+
+    for (LitIdx, (OrigLit, FormLit)) in OrigLiterals.iter().zip(FormLiterals.iter()).enumerate()
+    {
+        if OrigLit != FormLit
+        {
+            return Err
+            (
+                format!
+                (
+                    "E_VERIFY(V1): Safety Gate Failed: String/Template literal #{} mutated! (Expected {:?}, Got {:?})", LitIdx, OrigLit, FormLit
+                )
+            );
+        }
+    }
 
     let OrigSignificant: Vec< & str> = OriginalTokens.iter().filter( | T | ! matches ! (T.Kind, Token_Kind::Whitespace(_) | Token_Kind::Newline)).map( | T | T.Text.as_str())
    .collect();

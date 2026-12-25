@@ -1840,6 +1840,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                     {
                         self.TrimCodeTrailingSpaceBeforePunct();
                         self.EmitRaw(";");
+                        SawSemicolon = true;
                         J += 1;
                     }
                     SyntaxKind::BlockComment =>

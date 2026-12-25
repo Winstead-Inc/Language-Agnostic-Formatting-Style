@@ -874,3 +874,173 @@ const valid = 0 <= codepoint && codepoint <= 0x10ffff;
     assert!(Formatted.contains("j <= rightLength"));
     assert!(Formatted.contains("0 <= codepoint && codepoint <= 0x10ffff"));
 }
+
+#[test]
+fn Test_JS_Unsigned_Right_Shift_And_Shift_Assignments()
+{
+    let Input = r#"
+const Mid = (Lo + Hi) >>> 1;
+function HashMix(Hash, Shift) { return (Hash >>> 0) + (Shift >>> (1 + 2)); }
+const Tern = a < b ? c >>> 1 : d;
+const Call = Foo(a < b, c >>> 1);
+let X = 64;
+X >>>=
+    1;
+X >>= 2;
+X <<= 3;
+"#;
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::JavaScript;
+    Config.Canvas_Width = 160;
+
+    let Formatted = Source_Formatter::Format(Input, & Config).expect("JS shift formatting failed");
+    let SecondPass = Source_Formatter::Format( & Formatted, & Config).expect("JS shift second pass failed");
+    assert_eq!(Formatted, SecondPass, "JS shift formatting must be idempotent");
+
+    assert!( ! Formatted.contains(">> >"), ">>> must never be split into >> >: {}", Formatted);
+    assert!( ! Formatted.contains(">> >="), ">>>= must never be split into >> >=: {}", Formatted);
+    assert!(Formatted.contains("const Mid = (Lo + Hi) >>> 1;"), "Got: {}", Formatted);
+    assert!(Formatted.contains("return (Hash >>> 0) + (Shift >>> (1 + 2));"), "Got: {}", Formatted);
+    assert!(Formatted.contains("const Tern = a < b ? c >>> 1 : d;"), "Got: {}", Formatted);
+    assert!(Formatted.contains("const Call = Foo(a < b, c >>> 1);"), "Got: {}", Formatted);
+    assert!(Formatted.contains("X >>>= 1;"), "Got: {}", Formatted);
+    assert!(Formatted.contains("X >>= 2;"), "Got: {}", Formatted);
+    assert!(Formatted.contains("X <<= 3;"), "Got: {}", Formatted);
+}
+
+#[test]
+fn Test_TS_Triple_Nested_Generic_Closer_And_Shift()
+{
+    let Input = r#"
+type DeepMatrix = Map<string, Set<Array<number>>>;
+const Ok = Limit < GetMax<Array<number>>();
+const Unsigned = (Val >>> 2);
+"#;
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::TypeScript;
+    Config.Canvas_Width = 160;
+
+    let Formatted = Source_Formatter::Format(Input, & Config).expect("TS triple generic + shift formatting failed");
+    let SecondPass = Source_Formatter::Format( & Formatted, & Config).expect("TS second pass failed");
+    assert_eq!(Formatted, SecondPass, "TS formatting must be idempotent");
+
+    assert!(Formatted.contains("type DeepMatrix = Map<string, Set<Array<number>>>;"), "Got: {}", Formatted);
+    assert!(Formatted.contains("const Ok = Limit < GetMax<Array<number>>();"), "Got: {}", Formatted);
+    assert!(Formatted.contains("const Unsigned = (Val >>> 2);"), "Got: {}", Formatted);
+}
+
+#[test]
+fn Test_JS_Verbatim_Long_String_Literals_With_Escapes_And_Placeholders()
+{
+    let TableMergedLit = "\"#table\\n(\\n\\tcolumns: (1fr, 1fr, 1fr), fill: rgb(\\\"E4E9F0\\\"),\\n\\ttable.header\\n\\t(\\n\\t\\t[*${3:Group}*], [*${4:Metric}*], [${9:Vector Layout Engine}]\\n\\t),\\n\\t[A], [B], rgb(\\\"${3:4338CA}\\\")\\n)\"";
+    let RectLit = "\"#rect\\n(\\n\\twidth: 100%, inset: 12pt, fill: rgb(\\\"F8FAFC\\\"),\\n\\t[*${1:Heading}*]: [${2:Body Content Here With Many Words}]\\n)\"";
+    let BlockLit = "\"#block\\n(\\n\\tbreakable: false, stroke: 1pt + rgb(\\\"CBD5E1\\\"),\\n\\t[${1:Callout Title}]\\n\\t\\\\\\n\\t[${2:Multi Word Description Payload Exceeding Canvas}]\\n)\"";
+
+    let Input = format!
+    (
+        "if (a++ < b && c > d)\n{{\n    const Snippets = [\n        {{\n            label: \"table-merged\",\n            insertText: {TableMergedLit}\n        }},\n        {{\n            label: \"rect\",\n            insertText: {RectLit}\n        }},\n        {{\n            label: \"block\",\n            insertText: {BlockLit}\n        }}\n    ];\n}}\n"
+    );
+
+    for Width in [160usize, 120usize, 40usize]
+    {
+        let mut Config = Config_Settings:: default();
+        Config.Language = Source_Language::JavaScript;
+        Config.Canvas_Width = Width;
+
+        let Formatted = Source_Formatter::Format( & Input, & Config).expect("Long string literal formatting failed");
+        let SecondPass = Source_Formatter::Format( & Formatted, & Config).expect("Long string literal second pass failed");
+        assert_eq!(Formatted, SecondPass, "Formatting must be idempotent at width {}", Width);
+
+        assert!(Formatted.contains(TableMergedLit), "table-merged string mutated at width {}: {}", Width, Formatted);
+        assert!(Formatted.contains(RectLit), "rect string mutated at width {}: {}", Width, Formatted);
+        assert!(Formatted.contains(BlockLit), "block string mutated at width {}: {}", Width, Formatted);
+        assert!( ! Formatted.contains("},\n\n"), "Unexpected blank line between consecutive array items at width {}: {}", Width, Formatted);
+    }
+
+    // V1 safety gate must strictly abort on any 1-character String_Lit or Template_Lit mutation
+    let OrigStr = format!("const S = {TableMergedLit};\n");
+    let MutatedStr = OrigStr.replacen("Vector Layout Engine", "Vector Layout  Engine", 1);
+    assert!(lafs::js_ts::VerifyJSTokenEquivalence( & OrigStr, & MutatedStr, Source_Language::JavaScript).is_err(), "V1 must reject mutated String_Lit");
+
+    let OrigTpl = "const T = `alpha ${x} beta`;\n";
+    let MutatedTpl = "const T = `alpha  ${x} beta`;\n";
+    assert!(lafs::js_ts::VerifyJSTokenEquivalence(OrigTpl, MutatedTpl, Source_Language::JavaScript).is_err(), "V1 must reject mutated Template_Lit");
+}
+
+#[test]
+fn Test_JS_ASI_Template_Literal_On_Return_Throw_Yield()
+{
+    let Input = "function Render(x) {\n    return `\n<div>${x}</div>\n`;\n}\nfunction Fail(msg) {\n    throw `\nERR: ${msg}\n`;\n}\nfunction* Gen(x) {\n    yield `\nitem:${x}\n`;\n}\n";
+
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::JavaScript;
+    Config.Canvas_Width = 160;
+
+    let Formatted = Source_Formatter::Format(Input, & Config).expect("ASI template literal formatting failed");
+    let SecondPass = Source_Formatter::Format( & Formatted, & Config).expect("ASI template literal second pass failed");
+    assert_eq!(Formatted, SecondPass, "ASI template literal formatting must be idempotent");
+
+    assert!( ! Formatted.contains("return\n"), "Must never break return before template literal (ASI hazard): {}", Formatted);
+    assert!( ! Formatted.contains("throw\n"), "Must never break throw before template literal: {}", Formatted);
+    assert!( ! Formatted.contains("yield\n"), "Must never break yield before template literal (ASI hazard): {}", Formatted);
+    assert!(Formatted.contains("return `\n<div>${x}</div>\n`;"), "Got:\n{}", Formatted);
+    assert!(Formatted.contains("throw `\nERR: ${msg}\n`;"), "Got:\n{}", Formatted);
+    assert!(Formatted.contains("yield `\nitem:${x}\n`;"), "Got:\n{}", Formatted);
+}
+
+#[test]
+fn Test_JS_Operator_PropertyKeyword_Unary_Semicolon_Paren_Array_Spacing()
+{
+    let Input = r#"for (let I = 0; I < Lines.length; I++) {
+    if (ColIdx > 0 && File.type.startsWith("image/") && !Flag) {
+        return;
+    }
+    Array.from(X);
+    const Ok = !(A && B);
+    Promise.catch(() => {});
+    try { Work(); } catch (() => {});
+}
+const Items = [
+    {
+        label: "first-entry-identifier-long-enough-to-exceed-monolith",
+        description: "First consecutive array object entry without preceding blank line",
+        payload: "alpha-beta-gamma-delta"
+    },
+    {
+        label: "second-entry-identifier-long-enough-to-exceed-monolith",
+        description: "Second consecutive array object entry without preceding blank line",
+        payload: "epsilon-zeta-eta-theta"
+    }
+];
+"#;
+
+    for Width in [160usize, 40usize]
+    {
+        let mut Config = Config_Settings:: default();
+        Config.Language = Source_Language::JavaScript;
+        Config.Canvas_Width = Width;
+
+        let Formatted = Source_Formatter::Format(Input, & Config).expect("Spacing regression formatting failed");
+        let SecondPass = Source_Formatter::Format( & Formatted, & Config).expect("Spacing regression second pass failed");
+        assert_eq!(Formatted, SecondPass, "Formatting must be idempotent at width {}", Width);
+
+        assert!(Formatted.contains("I < Lines.length"), "Expected spaced relational < at width {}: {}", Width, Formatted);
+        assert!( ! Formatted.contains("<Lines.length"), "Must not glue < to Lines at width {}: {}", Width, Formatted);
+        assert!(Formatted.contains("ColIdx > 0"), "Expected spaced relational > at width {}: {}", Width, Formatted);
+        assert!( ! Formatted.contains("ColIdx>"), "Must not glue > to ColIdx at width {}: {}", Width, Formatted);
+        assert!(Formatted.contains("File.type.startsWith(\"image/\")") || Formatted.contains("File.type.startsWith\n"), "Must not emit space after .type at width {}: {}", Width, Formatted);
+        assert!( ! Formatted.contains("File.type .startsWith"), "Must not emit space before .startsWith at width {}: {}", Width, Formatted);
+        assert!(Formatted.contains("Array.from(X);"), "Must not emit space after Array.from at width {}: {}", Width, Formatted);
+        assert!( ! Formatted.contains("Array.from ("), "Must not emit space before ( in Array.from at width {}: {}", Width, Formatted);
+        assert!(Formatted.contains("!Flag"), "Must not emit space after unary ! at width {}: {}", Width, Formatted);
+        assert!( ! Formatted.contains("! Flag"), "Found space after unary ! at width {}: {}", Width, Formatted);
+        assert!(Formatted.contains("return;"), "Must not emit space before ; at width {}: {}", Width, Formatted);
+        assert!( ! Formatted.contains("return ;"), "Found space before ; at width {}: {}", Width, Formatted);
+        assert!(Formatted.contains("!(A && B)"), "Must not emit space between ! and ( at width {}: {}", Width, Formatted);
+        assert!( ! Formatted.contains("! (A && B)"), "Found space between ! and ( at width {}: {}", Width, Formatted);
+        assert!(Formatted.contains("Promise.catch(() => {});"), "Must not space member .catch at width {}: {}", Width, Formatted);
+        assert!( ! Formatted.contains("catch ( () => {})"), "Found space inside nested paren catch (() => {{}}) at width {}: {}", Width, Formatted);
+        assert!(Formatted.contains("catch (() => {});"), "Expected clean catch (() => {{}}); at width {}: {}", Width, Formatted);
+        assert!( ! Formatted.contains("},\n\n"), "Must not insert phantom blank lines between array items at width {}: {}", Width, Formatted);
+    }
+}
