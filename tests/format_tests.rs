@@ -634,3 +634,48 @@ fn Test_Diagnostics_Error_Codes_Verify_V3()
     let ErrorMsg = Result.unwrap_err();
     assert!(ErrorMsg.starts_with("E_VERIFY(V3):"), "V3 error must have standardized prefix: {}", ErrorMsg);
 }
+
+#[test]
+fn Test_JSON_Negative_Numbers_Monolith_And_Expanded()
+{
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Generic;
+    Config.Canvas_Width = 160;
+
+    let MonolithInput = r#"{"a": -1, "b": -3.14, "c": -1.5e-10, "arr": [-1, -2, -0.5]}"#;
+    let MonolithFormatted = Source_Formatter::Format(MonolithInput, & Config).expect("JSON monolith formatting failed");
+    assert_eq!(MonolithFormatted.trim(), r#"{ "a": -1, "b": -3.14, "c": -1.5e-10, "arr": [-1, -2, -0.5] }"#);
+    assert_eq!(Source_Formatter::Format( & MonolithFormatted, & Config).unwrap(), MonolithFormatted);
+
+    // Already-spaced negative values from older versions should also be repaired
+    let SpacedInput = r#"{ "a": - 42, "b": [ - 1, - 2.5 ] }"#;
+    let Repaired = Source_Formatter::Format(SpacedInput, & Config).expect("JSON spaced negative repair failed");
+    assert_eq!(Repaired.trim(), r#"{ "a": -42, "b": [-1, -2.5] }"#);
+
+    Config.Canvas_Width = 20;
+    let ExpandedInput = "{\n    \"latitude\": -37.7749,\n    \"longitude\": -122.4194,\n    \"deltas\": [\n        -1,\n        -20,\n        -0.25\n    ]\n}\n";
+    let ExpandedFormatted = Source_Formatter::Format(ExpandedInput, & Config).expect("JSON expanded formatting failed");
+    assert!(ExpandedFormatted.contains("\"latitude\": -37.7749,"), "Got:\n{}", ExpandedFormatted);
+    assert!(ExpandedFormatted.contains("\"longitude\": -122.4194,"), "Got:\n{}", ExpandedFormatted);
+    assert!(ExpandedFormatted.contains("-1,"), "Got:\n{}", ExpandedFormatted);
+    assert!(ExpandedFormatted.contains("-20,"), "Got:\n{}", ExpandedFormatted);
+    assert!(ExpandedFormatted.contains("-0.25"), "Got:\n{}", ExpandedFormatted);
+    assert!( ! ExpandedFormatted.contains("- "), "No space may be inserted after '-' in negative numbers:\n{}", ExpandedFormatted);
+    assert_eq!(Source_Formatter::Format( & ExpandedFormatted, & Config).unwrap(), ExpandedFormatted);
+}
+
+#[test]
+fn Test_Generic_Binary_Subtraction_Vs_Unary_Minus()
+{
+    let mut Config = Config_Settings:: default();
+    Config.Language = Source_Language::Generic;
+    Config.Canvas_Width = 160;
+
+    let Input = "int R = A - 1;\nint S = 5 - 2;\nint T = Foo() - 1;\nint U = -1;\nint V = A - -1;\n";
+    let Formatted = Source_Formatter::Format(Input, & Config).expect("Formatting failed");
+    assert!(Formatted.contains("int R = A - 1;"), "Binary subtraction must keep spaces:\n{}", Formatted);
+    assert!(Formatted.contains("int S = 5 - 2;"), "Binary subtraction must keep spaces:\n{}", Formatted);
+    assert!(Formatted.contains("int T = Foo() - 1;"), "Binary subtraction after call must keep spaces:\n{}", Formatted);
+    assert!(Formatted.contains("int U = -1;"), "Unary minus after '=' must not have space:\n{}", Formatted);
+    assert!(Formatted.contains("int V = A - -1;"), "Binary minus followed by unary minus:\n{}", Formatted);
+}

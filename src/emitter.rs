@@ -94,7 +94,8 @@ impl <'a> Code_Emitter<'a>
             {
                 Syntax_Node::Token(T) =>
                 {
-                    self.EmitSingleToken(T, Level);
+                    let IsUnaryMinus = Self::IsUnaryMinusBeforeNumber(Nodes, Index);
+                    self.EmitSingleToken(T, Level, IsUnaryMinus);
                     if Level == 0 && (T.Text == ";" || matches ! (T.Kind, Token_Kind::Preprocessor(_))) { if Self::IsImportStatementEnding(Nodes, Index) && Self::HasMoreNonImportStatements(Nodes, Index + 1) { self.EnsureBlankLine(); } }
                 }
                 Syntax_Node::Container(C) =>
@@ -340,7 +341,49 @@ impl <'a> Code_Emitter<'a>
         HasParen && ! HasEquals
     }
 
-    fn EmitSingleToken( & mut self, Token: & Token_Info, Level: usize)
+    fn IsUnarySignContext(Prev: Option< & Syntax_Node>) -> bool
+    {
+        match Prev
+        {
+            None => true,
+            Some(Syntax_Node::Token(T)) => match & T.Kind
+            {
+                Token_Kind::Punctuation(C) => matches!(C, ':' | ',' | ';' | '?'),
+                Token_Kind::Operator(Op) => Op != "++" && Op != "--",
+                Token_Kind::Keyword(K) => matches!(K.as_str(), "return" | "case" | "throw" | "yield" | "await" | "in" | "else"),
+                Token_Kind::Open_Delim(_) => true,
+                Token_Kind::Comment_Line(_) | Token_Kind::Comment_Block(_) => true,
+                _ => false,
+            },
+            Some(Syntax_Node::Container(_)) => false,
+        }
+    }
+
+    fn IsUnaryMinusBeforeNumber(Nodes: & [Syntax_Node], Index: usize) -> bool
+    {
+        if ! matches!(Nodes.get(Index), Some(Syntax_Node::Token(T)) if matches!( & T.Kind, Token_Kind::Operator(Op) if Op == "-"))
+        { return false; }
+
+        let NextIsNumber = matches!(Nodes.get(Index + 1), Some(Syntax_Node::Token(T)) if matches!(T.Kind, Token_Kind::Number(_)));
+        if ! NextIsNumber
+        { return false; }
+
+        let mut PrevNode = None;
+        let mut Scan = Index;
+        while Scan > 0
+        {
+            Scan -= 1;
+            match & Nodes[Scan]
+            {
+                Syntax_Node::Token(T) if matches!(T.Kind, Token_Kind::Comment_Line(_) | Token_Kind::Comment_Block(_)) => continue,
+                Other => { PrevNode = Some(Other); break ; }
+            }
+        }
+
+        Self::IsUnarySignContext(PrevNode)
+    }
+
+    fn EmitSingleToken( & mut self, Token: & Token_Info, Level: usize, IsUnaryMinus: bool)
     {
         // 1. Preserve intentional blank line or line break if preceded by newlines in source
         if Token.Preceding_Newlines > 0 { self.EnsureNewline(); if Token.Preceding_Newlines >= 2 { self.EnsureBlankLine(); } }
@@ -450,6 +493,14 @@ impl <'a> Code_Emitter<'a>
                     if (Op == ".." || Op == "..=" || Op == "...") && self.Output.ends_with('.')
                     { self.EmitSpace(); }
                     self.EmitRaw(Op);
+                }
+                else if Op == "-" && IsUnaryMinus
+                {
+                    if self.Line_Has_Content && ! self.Output.ends_with(' ') && ! self.Output.ends_with('\t')
+                    && ! self.Output.ends_with('\n') && ! self.Output.ends_with('(') && ! self.Output.ends_with('[')
+                    && ! self.Output.ends_with('<')
+                    { self.EmitSpace(); }
+                    self.EmitRaw("-");
                 }
                 else { self.EmitSpace(); self.EmitRaw(Op); self.EmitSpace(); }
             }
@@ -579,7 +630,7 @@ impl <'a> Code_Emitter<'a>
 
         if Container.Kind == Container_Kind::Brace && ! Container.Children.is_empty() { self.EmitRaw(" "); }
 
-        for Child in & Container.Children
+        for (ChildIdx, Child) in Container.Children.iter().enumerate()
         {
             match Child
             {
@@ -656,12 +707,19 @@ impl <'a> Code_Emitter<'a>
                             { self.EmitSpace(); }
                             self.EmitRaw( & T.Text);
                         }
+                        else if Op == "-" && Self::IsUnaryMinusBeforeNumber( & Container.Children, ChildIdx)
+                        {
+                            if ! self.Output.ends_with('(') && ! self.Output.ends_with('[') && ! self.Output.ends_with('<') && ! self.Output.ends_with('\t')
+                            { self.EmitSpace(); }
+                            self.EmitRaw("-");
+                        }
                         else { self.EmitSpace(); self.EmitRaw( & T.Text); self.EmitSpace(); }
                     }
                     else
                     {
                         let NeedSpace = if self.Output.ends_with('(') || self.Output.ends_with('[') || self.Output.ends_with('<') || self.Output.ends_with('{') || self.Output.ends_with(' ')
                         || self.Output.ends_with("::") || self.Output.ends_with("->") || self.Output.ends_with('.')
+                        || (matches!(T.Kind, Token_Kind::Number(_)) && self.Output.ends_with('-') && ! self.Output.ends_with("--"))
                         || self.Output.ends_with("..=") || self.Output.ends_with("..") { false }
                         else
                         {
