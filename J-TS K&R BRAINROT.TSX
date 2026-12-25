@@ -110,7 +110,7 @@ export function TelemetryDataGrid<TRow extends { readonly id: string; readonly a
                                            data-row-hex   = { row.accentHex }
                                            onClick        =
                                            {
-                                               () => { if (props.onRowSelect) { props.onRowSelect(row, idx); } }
+                                               () => { if (props.onRowSelect){ props.onRowSelect(row, idx); } }
                                            }
                                        >
                                            { props.renderCell(row, idx) }
@@ -189,8 +189,8 @@ export function AbyssalTelemetryDashboard
                                    () =>
                                    {
                                        const criticalIds = props.rows
-                                       .filter( (r) => r.severity === 'CRITICAL')
-                                       .map( (r) => r.id);
+                                       .filter((r) => r.severity === 'CRITICAL')
+                                       .map((r) => r.id);
                                        if (criticalIds.length > 0)
                                        {
                                            props.onEscalateCritical({ clusterId: props.clusterId, criticalIds, alertHex: '#FF1744' });
@@ -200,7 +200,7 @@ export function AbyssalTelemetryDashboard
                            >
                                Escalate Critical Nodes
                            </button>
-                           <button type = "button" onClick = { () => {} }>
+                           <button type = "button" onClick = { () =>{} }>
                                Noop Trigger
                            </button>
                        </nav>{ /* Deeply Nested Logical && + Inline IIFE + Generic Component + Nested Ternaries */ }

@@ -1741,7 +1741,7 @@ export class Slop_Engine_Controller<const TPayload extends { readonly packetId: 
                     const computedMask = this.#internalSecretMask ^ 0x00_3D_5A_FE;
                     return [
                                computedMask,
-                               [ { reGroupedDeepInner: ( () => [ ( { coreValue: computedMask * 2, accentHex: '#C77DFF', status: 'ACTIVE_#00E676' })])() }]
+                               [ { reGroupedDeepInner: (() => [( { coreValue: computedMask * 2, accentHex: '#C77DFF', status: 'ACTIVE_#00E676' })])() }]
                            ];
                 }
             )()
@@ -1775,7 +1775,7 @@ export class Slop_Engine_Controller<const TPayload extends { readonly packetId: 
             }
 
             const transformedResult = incomingBatch
-            .filter( (candidate) => Boolean(candidate.packetId))
+            .filter((candidate) => Boolean(candidate.packetId))
             .map
             (
                 (candidate, idx) =>
@@ -1978,7 +1978,7 @@ export class Slop_Engine_Controller<const TPayload extends { readonly PacketId: 
 
         if (Limit > 0)
         {
-            for (let Index = 0; Index <Limit; Index++) { if (Index % 2 === 0) { Alpha += Index; Beta -= Index; Gamma *= 2; Delta >>= 1; Epsilon ^= Alpha; } }
+            for (let Index = 0; Index < Limit; Index++) { if (Index % 2 === 0) { Alpha += Index; Beta -= Index; Gamma *= 2; Delta >>= 1; Epsilon ^= Alpha; } }
         }
 
         return Alpha + Beta + Gamma + Delta + Epsilon;
@@ -2033,7 +2033,7 @@ export class Slop_Engine_Controller<const TPayload extends { readonly PacketId: 
                     const ComputedMask = this.#InternalSecretMask ^ 0x00_3D_5A_FE;
                     return ([
                                ComputedMask,
-                               [ { ReGroupedDeepInner: ( () => [ ( { CoreValue: ComputedMask * 2, AccentHex: '#C77DFF', Status: 'ACTIVE_#00E676' })])() }]
+                               [ { ReGroupedDeepInner: (() => [( { CoreValue: ComputedMask * 2, AccentHex: '#C77DFF', Status: 'ACTIVE_#00E676' })])() }]
                            ]);
                 }
             )()
@@ -2072,7 +2072,7 @@ export class Slop_Engine_Controller<const TPayload extends { readonly PacketId: 
             }
 
             const TransformedResult = IncomingBatch
-            .filter( (Candidate) => Boolean(Candidate.PacketId))
+            .filter((Candidate) => Boolean(Candidate.PacketId))
             .map
             (
                 (Candidate, Idx) =>
