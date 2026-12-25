@@ -361,10 +361,10 @@ impl <'a> Code_Emitter<'a>
 
     fn IsUnaryMinusBeforeNumber(Nodes: & [Syntax_Node], Index: usize) -> bool
     {
-        if ! matches!(Nodes.get(Index), Some(Syntax_Node::Token(T)) if matches!( & T.Kind, Token_Kind::Operator(Op) if Op == "-"))
+        if ! matches!(Nodes.get (Index), Some(Syntax_Node::Token(T)) if matches ! ( & T.Kind, Token_Kind::Operator(Op) if Op == "-"))
         { return false; }
 
-        let NextIsNumber = matches!(Nodes.get(Index + 1), Some(Syntax_Node::Token(T)) if matches!(T.Kind, Token_Kind::Number(_)));
+        let NextIsNumber = matches!(Nodes.get (Index + 1), Some(Syntax_Node::Token(T)) if matches ! (T.Kind, Token_Kind::Number(_)));
         if ! NextIsNumber
         { return false; }
 
@@ -710,7 +710,9 @@ impl <'a> Code_Emitter<'a>
                         else if Op == "-" && Self::IsUnaryMinusBeforeNumber( & Container.Children, ChildIdx)
                         {
                             if ! self.Output.ends_with('(') && ! self.Output.ends_with('[') && ! self.Output.ends_with('<') && ! self.Output.ends_with('\t')
-                            { self.EmitSpace(); }
+                            {
+                                self.EmitSpace();
+                            }
                             self.EmitRaw("-");
                         }
                         else { self.EmitSpace(); self.EmitRaw( & T.Text); self.EmitSpace(); }
@@ -719,7 +721,7 @@ impl <'a> Code_Emitter<'a>
                     {
                         let NeedSpace = if self.Output.ends_with('(') || self.Output.ends_with('[') || self.Output.ends_with('<') || self.Output.ends_with('{') || self.Output.ends_with(' ')
                         || self.Output.ends_with("::") || self.Output.ends_with("->") || self.Output.ends_with('.')
-                        || (matches!(T.Kind, Token_Kind::Number(_)) && self.Output.ends_with('-') && ! self.Output.ends_with("--"))
+                        || (matches ! (T.Kind, Token_Kind::Number(_)) && self.Output.ends_with('-') && ! self.Output.ends_with("--"))
                         || self.Output.ends_with("..=") || self.Output.ends_with("..") { false }
                         else
                         {

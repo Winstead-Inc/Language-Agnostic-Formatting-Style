@@ -827,11 +827,11 @@ fn PushSpecifiedPath(RawValue: & str, SpecifiedFiles: & mut Vec<String>)
     { SpecifiedFiles.push(Trimmed.to_string()); return ; }
 
     let (CleanWhole, _) = NormalizePathSpec(Trimmed);
-    if Path::new( & CleanWhole).exists()
+    if Path:: new ( & CleanWhole).exists()
     { SpecifiedFiles.push(Trimmed.to_string()); return ; }
 
     let Parts: Vec< & str> = Trimmed.split(',').map( | P | P.trim()).filter( | P | ! P.is_empty()).collect();
-    if Parts.len() > 1 && Parts.iter().all( | P | { let (CleanPart, _) = NormalizePathSpec(P); Path::new( & CleanPart).exists() })
+    if Parts.len() > 1 && Parts.iter().all( | P | { let (CleanPart, _) = NormalizePathSpec(P); Path::new ( & CleanPart).exists() })
     {
         for Part in Parts
         { SpecifiedFiles.push(Part.to_string()); }
@@ -1101,10 +1101,7 @@ fn Main()
             {
                 if Arg.starts_with("--file=") || Arg.starts_with("--files=") || Arg.starts_with("-f=") || Arg.starts_with("--only-file=") || Arg.starts_with("--only-files=")
                 || Arg.starts_with("--dir=") || Arg.starts_with("--directory=") || Arg.starts_with("-d=") || Arg.starts_with("--folder=") || Arg.starts_with("--folders=")
-                {
-                    if let Some((_, Value)) = Arg.split_once('=')
-                    { PushSpecifiedPath(Value, & mut SpecifiedFiles); }
-                }
+                { if let Some((_, Value)) = Arg.split_once('=') { PushSpecifiedPath(Value, & mut SpecifiedFiles); } }
                 else if Arg.starts_with("--ext=") || Arg.starts_with("--extension=") || Arg.starts_with("-e=")
                 {
                     if let Some((_, Value)) = Arg.split_once('=')
@@ -2099,7 +2096,7 @@ mod Tests
    #[test]
     fn Test_Push_Specified_Path_Preserves_Commas()
     {
-        let TempBase = std::env::temp_dir().join(format! ("lafs_comma_test_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let TempBase = std::env::temp_dir().join(format ! ("lafs_comma_test_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let CommaDir = TempBase.join("Winstead, Inc");
         fs::create_dir_all( & CommaDir).unwrap();
 
@@ -2111,36 +2108,36 @@ mod Tests
         fs::write( & PlainB, "{}\n").unwrap();
 
         // 1. Existing file with commas in both directory and filename must remain intact
-        let mut List1 = Vec::new ();
+        let mut List1 = Vec:: new ();
         let CommaFileStr = CommaFile.to_string_lossy().to_string();
         PushSpecifiedPath( & CommaFileStr, & mut List1);
-        assert_eq!(List1, vec![CommaFileStr]);
+        assert_eq!(List1, vec ! [CommaFileStr]);
 
         // 2. Existing directory with comma must remain intact
-        let mut List2 = Vec::new ();
+        let mut List2 = Vec:: new ();
         let CommaDirStr = CommaDir.to_string_lossy().to_string();
         PushSpecifiedPath( & CommaDirStr, & mut List2);
-        assert_eq!(List2, vec![CommaDirStr.clone()]);
+        assert_eq!(List2, vec ! [CommaDirStr.clone()]);
 
         // 3. Existing directory with comma and trailing slash must preserve trailing slash
-        let mut List3 = Vec::new ();
+        let mut List3 = Vec:: new ();
         let CommaDirSlash = format!("{}/", CommaDirStr);
         PushSpecifiedPath( & CommaDirSlash, & mut List3);
-        assert_eq!(List3, vec![CommaDirSlash]);
+        assert_eq!(List3, vec ! [CommaDirSlash]);
 
         // 4. Non-existent path containing comma must NOT be split into bogus fragments
-        let mut List4 = Vec::new ();
+        let mut List4 = Vec:: new ();
         let MissingPath = TempBase.join("Winstead Inc").join("Winstead, Inc..json").to_string_lossy().to_string();
         PushSpecifiedPath( & MissingPath, & mut List4);
-        assert_eq!(List4, vec![MissingPath]);
+        assert_eq!(List4, vec ! [MissingPath]);
 
         // 5. Comma-separated list of existing paths is still split
-        let mut List5 = Vec::new ();
+        let mut List5 = Vec:: new ();
         let PlainAStr = PlainA.to_string_lossy().to_string();
         let PlainBStr = PlainB.to_string_lossy().to_string();
         let Combined = format!("{},{}", PlainAStr, PlainBStr);
         PushSpecifiedPath( & Combined, & mut List5);
-        assert_eq!(List5, vec![PlainAStr, PlainBStr]);
+        assert_eq!(List5, vec ! [PlainAStr, PlainBStr]);
 
         let _ = fs::remove_dir_all( & TempBase);
     }
