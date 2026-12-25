@@ -1028,7 +1028,10 @@ const Items = [
         assert!( ! Formatted.contains("<Lines.length"), "Must not glue < to Lines at width {}: {}", Width, Formatted);
         assert!(Formatted.contains("ColIdx > 0"), "Expected spaced relational > at width {}: {}", Width, Formatted);
         assert!( ! Formatted.contains("ColIdx>"), "Must not glue > to ColIdx at width {}: {}", Width, Formatted);
-        assert!(Formatted.contains("File.type.startsWith(\"image/\")") || Formatted.contains("File.type.startsWith\n"), "Must not emit space after .type at width {}: {}", Width, Formatted);
+        assert!
+        (
+            Formatted.contains("File.type.startsWith(\"image/\")") || Formatted.contains("File.type.startsWith\n"), "Must not emit space after .type at width {}: {}", Width, Formatted
+        );
         assert!( ! Formatted.contains("File.type .startsWith"), "Must not emit space before .startsWith at width {}: {}", Width, Formatted);
         assert!(Formatted.contains("Array.from(X);"), "Must not emit space after Array.from at width {}: {}", Width, Formatted);
         assert!( ! Formatted.contains("Array.from ("), "Must not emit space before ( in Array.from at width {}: {}", Width, Formatted);

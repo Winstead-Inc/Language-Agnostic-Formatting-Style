@@ -121,7 +121,7 @@ export const TelemetryGrid = <T extends TelemetryRecord>(props: TelemetryGridPro
                        <button
                            type      = "button"
                            className = "SortToggleBtn"
-                           onClick   = { () => { setSortAscending(!sortAscending); } }>
+                           onClick   = { () =>{ setSortAscending(!sortAscending); } }>
                            Toggle Direction ({ sortAscending ? 'ASC' : 'DESC' })
                        </button>
                    </header>
@@ -138,7 +138,7 @@ export const TelemetryGrid = <T extends TelemetryRecord>(props: TelemetryGridPro
                                                   className    = { `RecordCard ${isSelected ? 'selected' : ''}` }
                                                   data-index   = { index }
                                                   data-latency = { item.latencyMs }
-                                                  onClick      = { () => { handleSelect(item); } }>
+                                                  onClick      = { () =>{ handleSelect(item); } }>
                                                   <span className = "RecordTitle">{ item.label }</span>
                                                   <span className = "RecordLatency">{ item.latencyMs } ms</span>
                                                   {

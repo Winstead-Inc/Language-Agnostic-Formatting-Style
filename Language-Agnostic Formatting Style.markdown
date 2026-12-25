@@ -1161,11 +1161,11 @@ When an HTML, XML, SVG, or template tag (e.g., PHP, JSX, Blade) expands across m
   ```
 * **JSX/TSX Logical AND (`&&`) & Ternaries (`? :`):**
   ```jsx
-  { IsUserLoggedIn ? (<UserProfileCard User = { CurrentUser }/>) : (<LoginPromptModal OnClose = { HandleCloseModal }/>) }
+  { IsUserLoggedIn ? (<UserProfileCard User ={ CurrentUser } />) : (<LoginPromptModal OnClose ={ HandleCloseModal } />) }
   ```
 * **Array Mapping & Callbacks:**
   ```javascript
-  DatabaseRecords.Map( (Record) =>(TransformRecordToDTO(Record)));
+  DatabaseRecords.Map((Record) => (TransformRecordToDTO(Record)));
   ```
 
 ###### C. Scripting & Data-Centric Languages (Python, Ruby, PHP, Shell, PowerShell)

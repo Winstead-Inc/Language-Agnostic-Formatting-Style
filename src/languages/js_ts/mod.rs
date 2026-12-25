@@ -765,12 +765,11 @@ impl <'a> JS_Lexer<'a>
             ('?', Some('?'))
             =>
             { Result.push(self.Advance().unwrap()); if self.Peek() == Some('=') { Result.push(self.Advance().unwrap()); } }
-            ('<', Some('<')) =>
-            {
-                Result.push(self.Advance().unwrap());
-                if self.Peek() == Some('=') { Result.push(self.Advance().unwrap()); }
-            }
-            ('>', Some('>')) =>
+            ('<', Some('<'))
+            =>
+            { Result.push(self.Advance().unwrap()); if self.Peek() == Some('=') { Result.push(self.Advance().unwrap()); } }
+            ('>', Some('>'))
+            =>
             {
                 Result.push(self.Advance().unwrap());
                 if self.Peek() == Some('>') { Result.push(self.Advance().unwrap()); }
@@ -839,11 +838,7 @@ impl <'a> JS_Lexer<'a>
                 {
                     if Tc == '\\' { Idx += 2; continue ; }
                     if Tc == '$' && self.PeekAhead(Idx + 1) == Some('{')
-                    {
-                        TemplateBraceDepth += 1;
-                        Idx += 2;
-                        continue;
-                    }
+                    { TemplateBraceDepth += 1; Idx += 2; continue ; }
                     if TemplateBraceDepth > 0
                     {
                         if Tc == '{' { TemplateBraceDepth += 1; }
@@ -866,20 +861,12 @@ impl <'a> JS_Lexer<'a>
             {
                 Idx += 2;
                 while let Some(Cc) = self.PeekAhead(Idx)
-                {
-                    if Cc == '*' && self.PeekAhead(Idx + 1) == Some('/') { Idx += 2; break ; }
-                    Idx += 1;
-                }
+                { if Cc == '*' && self.PeekAhead(Idx + 1) == Some('/') { Idx += 2; break ; } Idx += 1; }
                 continue;
             }
 
             if BraceDepth > 0
-            {
-                if C == '{' { BraceDepth += 1; }
-                else if C == '}' { BraceDepth -= 1; }
-                Idx += 1;
-                continue;
-            }
+            { if C == '{' { BraceDepth += 1; } else if C == '}' { BraceDepth -= 1; } Idx += 1; continue ; }
 
             if C == '{' { BraceDepth += 1; Idx += 1; continue ; }
             if C == '}' || C == ';' || C == ')' || C == ']' { return false; }
@@ -888,7 +875,7 @@ impl <'a> JS_Lexer<'a>
             || (C == '|' && self.PeekAhead(Idx + 1) == Some('|'))
             || (C == '=' && self.PeekAhead(Idx + 1) == Some('='))
             || (C == '!' && self.PeekAhead(Idx + 1) == Some('='))
-            || (C == '<' && matches!(self.PeekAhead(Idx + 1), Some('=') | Some('<')))
+            || (C == '<' && matches ! (self.PeekAhead(Idx + 1), Some('=') | Some('<')))
             { return false; }
 
             if C == '<' { AngleDepth += 1; Idx += 1; continue ; }
@@ -999,7 +986,7 @@ fn ResolveJSAngleBrackets(Tokens: & mut Vec<Token_Info>, Language: Source_Langua
         let mut ParenDepth: usize = 0;
         let mut BracketDepth: usize = 0;
         let mut BraceDepth: usize = 0;
-        let mut SplitTargets: Vec<(usize, usize)> = Vec:: new ();
+        let mut SplitTargets: Vec < (usize, usize) > = Vec:: new ();
 
         while J < Tokens.len()
         {
@@ -1379,7 +1366,7 @@ impl JS_Container_Builder
 
                     if ! Token.IsTrivia() && ! Token.IsComment()
                     {
-                        LastSignificantWasReturn = matches!(Token.Kind, Token_Kind::Keyword(ref K) if matches!(K.as_str(), "return" | "throw" | "yield" | "default"))
+                        LastSignificantWasReturn = matches!(Token.Kind, Token_Kind::Keyword(ref K) if matches ! (K.as_str(), "return" | "throw" | "yield" | "default"))
                         || (Token.Text == "*" && LastSignificantWasReturn);
                     }
 
@@ -1716,7 +1703,14 @@ impl <'a> JS_Emitter<'a>
                 JS_Syntax_Node::Token(prev_t) =>
                 {
                     let is_preceding_kw = matches!(prev_t.Text.as_str(), "return" | "default" | "yield" | "case" | "await" | "typeof");
-                    if (matches ! (prev_t.Kind, Token_Kind::Identifier(_) | Token_Kind::Number(_) | Token_Kind::String_Lit(_) | Token_Kind::Template_Lit(_) | Token_Kind::Regex_Lit(_)) && ! is_preceding_kw)
+                    if
+                    (
+                        matches!
+                        (
+                            prev_t.Kind, Token_Kind::Identifier(_) | Token_Kind::Number(_) | Token_Kind::String_Lit(_) | Token_Kind::Template_Lit(_) | Token_Kind::Regex_Lit(_)
+                        )
+                        && ! is_preceding_kw
+                    )
                     || matches!(prev_t.Text.as_str(), "this" | "super" | "true" | "false" | "null" | ")" | "]" | "++" | "--")
                     { return None; }
                 }
@@ -1788,7 +1782,7 @@ impl <'a> JS_Emitter<'a>
         for n in & Nodes[Index..=HeaderEnd]
         {
             if let JS_Syntax_Node::Token(t) = n
-            { if matches!(t.Text.as_str(), "extends" | ";" | "&&" | "||" | "==" | "!=" | "===" | "!==") { return None; } }
+            { if matches ! (t.Text.as_str(), "extends" | ";" | "&&" | "||" | "==" | "!=" | "===" | "!==") { return None; } }
         }
         // A JSX tag header closed by `>` cannot be immediately followed by `(` (e.g. `<T>(props) =>`)
         if ! IsSelfClosing && HeaderEnd + 1 < Nodes.len()
@@ -2186,7 +2180,9 @@ impl <'a> JS_Emitter<'a>
         }
 
         let PrecededByAssignment = Index > 0 && match & Nodes[Index - 1]
-        { JS_Syntax_Node::Token(t) => matches ! (t.Text.as_str(), "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "**=" | "??=" | "&&=" | "||=" | "<<=" | ">>=" | ">>>=" | "&=" | "|=" | "^="), _ => false, };
+        {
+            JS_Syntax_Node::Token(t) => matches!(t.Text.as_str(), "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "**=" | "??=" | "&&=" | "||=" | "<<=" | ">>=" | ">>>=" | "&=" | "|=" | "^="), _ => false,
+        };
 
         if Token.Text == "=>"
         { if ! self.Output.ends_with(' ') { self.EmitSpace(); } }
@@ -2225,13 +2221,7 @@ impl <'a> JS_Emitter<'a>
         {
             let LastLine = self.Output.rsplit('\n').next().unwrap_or("");
             if ! LastLine.trim().is_empty()
-            {
-                while self.Output.ends_with(' ')
-                {
-                    self.Output.pop();
-                    self.Current_Line_Len = self.Current_Line_Len.saturating_sub(1);
-                }
-            }
+            { while self.Output.ends_with(' ') { self.Output.pop(); self.Current_Line_Len = self.Current_Line_Len.saturating_sub(1); } }
         }
 
         self.EmitRaw( & Token.Text);
@@ -2269,9 +2259,7 @@ impl <'a> JS_Emitter<'a>
             {
                 let PrecededByDot = Self::PrevNonTriviaToken(Nodes, Index).map_or(false, | (_, pt) | pt.Text == "." || pt.Text == "?.");
                 let NextIsPunct = Self::NextNonTriviaToken(Nodes, Index).map_or
-                (
-                    false, | nt | matches!(nt.Text.as_str(), ":" | ";" | "," | ")" | "]" | "}" | ">" | "." | "?.")
-                );
+                (false, | nt | matches ! (nt.Text.as_str(), ":" | ";" | "," | ")" | "]" | "}" | ">" | "." | "?."));
                 if ! PrecededByDot && ! NextIsPunct { self.EmitSpace(); }
             }
         }
@@ -2297,7 +2285,7 @@ impl <'a> JS_Emitter<'a>
         }
     }
 
-    fn PrevNonTriviaToken(Nodes: & [JS_Syntax_Node], Index: usize) -> Option<(usize, & Token_Info)>
+    fn PrevNonTriviaToken(Nodes: & [JS_Syntax_Node], Index: usize) -> Option < (usize, & Token_Info) >
     {
         for I in (0..Index).rev()
         {
@@ -2336,7 +2324,7 @@ impl <'a> JS_Emitter<'a>
                 {
                     if T.IsTrivia() || T.IsComment() { continue ; }
                     if T.Text == "*" && ! SawStar { SawStar = true; continue ; }
-                    return matches!(T.Kind, Token_Kind::Keyword(ref K) if matches!(K.as_str(), "return" | "throw" | "yield"));
+                    return matches!(T.Kind, Token_Kind::Keyword(ref K) if matches ! (K.as_str(), "return" | "throw" | "yield"));
                 }
                 JS_Syntax_Node::Container(_) => return false,
             }
@@ -2358,7 +2346,7 @@ impl <'a> JS_Emitter<'a>
                     || matches!(T.Text.as_str(), ")" | "]" | "this" | "super");
                 }
                 JS_Syntax_Node::Container(C) =>
-                { return matches!(C.Kind, Container_Kind::Paren | Container_Kind::Bracket); }
+                { return matches ! (C.Kind, Container_Kind::Paren | Container_Kind::Bracket); }
             }
         }
         false
@@ -2407,9 +2395,9 @@ impl <'a> JS_Emitter<'a>
             if PrevTok.Text == "!"
             {
                 let PrecededByOperand = Self::NodeBeforeIsPostfixOperand(Nodes, PrevIdx);
-                let NextIsBinaryOp = (matches!(Token.Kind, Token_Kind::Operator(_)) && ! matches!(Token.Text.as_str(), "!" | "~" | "++" | "--"))
+                let NextIsBinaryOp = (matches ! (Token.Kind, Token_Kind::Operator(_)) && ! matches ! (Token.Text.as_str(), "!" | "~" | "++" | "--"))
                 || matches!(Token.Text.as_str(), "as" | "satisfies" | "in" | "instanceof" | "?" | ":");
-                if ! (PrecededByOperand && NextIsBinaryOp)
+                if !(PrecededByOperand && NextIsBinaryOp)
                 { return ; }
             }
         }
@@ -2503,7 +2491,13 @@ impl <'a> JS_Emitter<'a>
                     if let Some(Ch) = LastChar
                     {
                         if ! self.Output.ends_with("${")
-                        && (IsOperatorGtLt || (! Ch.is_alphanumeric() && Ch != '_' && Ch != '$' && Ch != ')' && Ch != ']' && Ch != '.' && Ch != '<' && Ch != '>' && Ch != '(' && Ch != '[' && Ch != '!' && Ch != '~'))
+                        &&
+                        (
+                            IsOperatorGtLt ||
+                            (
+                                ! Ch.is_alphanumeric() && Ch != '_' && Ch != '$' && Ch != ')' && Ch != ']' && Ch != '.' && Ch != '<' && Ch != '>' && Ch != '(' && Ch != '[' && Ch != '!' && Ch != '~'
+                            )
+                        )
                         { self.EmitSpace(); }
                     }
                 }
@@ -2532,10 +2526,7 @@ impl <'a> JS_Emitter<'a>
                     else if t.Text == "</"
                     { InClosingTag = true; }
                     else if t.Text == ">" && InClosingTag
-                    {
-                        JsxCloseIndices.insert(i);
-                        InClosingTag = false;
-                    }
+                    { JsxCloseIndices.insert(i); InClosingTag = false; }
                 }
             }
         }
@@ -2600,10 +2591,7 @@ impl <'a> JS_Emitter<'a>
                     let PrevWasRelational = ChildIdx > 0 && match & Container.Children[ChildIdx - 1]
                     {
                         JS_Syntax_Node::Token(prev_t) =>
-                        {
-                            (prev_t.Text == "<" && ! JsxOpenIndices.contains( & (ChildIdx - 1)))
-                            || (prev_t.Text == ">" && ! JsxCloseIndices.contains( & (ChildIdx - 1)))
-                        }
+                        { (prev_t.Text == "<" && ! JsxOpenIndices.contains( & (ChildIdx - 1))) || (prev_t.Text == ">" && ! JsxCloseIndices.contains( & (ChildIdx - 1))) }
                         _ => false,
                     };
 
@@ -2617,7 +2605,10 @@ impl <'a> JS_Emitter<'a>
                     && !(self.Output.ends_with('<') && ! PrevWasRelational)
                     && ! self.Output.ends_with("</")
                     && ! self.Output.ends_with('#')
-                    && !(self.Output.ends_with('>') && ! self.Output.ends_with(" >") && ! self.Output.ends_with(" >>") && ! self.Output.ends_with(" >>>") && ! self.Output.ends_with("=>") && matches ! (T.Kind, Token_Kind::String_Lit(_)))
+                    && !
+                    (
+                        self.Output.ends_with('>') && ! self.Output.ends_with(" >") && ! self.Output.ends_with(" >>") && ! self.Output.ends_with(" >>>") && ! self.Output.ends_with("=>") && matches!(T.Kind, Token_Kind::String_Lit(_))
+                    )
                     && !(((T.Text == "<" && IsJsxTagOpen) || T.Text == "</") && PrevIsStringLit)
                     { self.EmitSpace(); }
                     self.EmitRaw( & T.Text);
@@ -2625,10 +2616,7 @@ impl <'a> JS_Emitter<'a>
                     let NextIsRelational = ChildIdx + 1 < Container.Children.len() && match & Container.Children[ChildIdx + 1]
                     {
                         JS_Syntax_Node::Token(nt) =>
-                        {
-                            (nt.Text == "<" && ! JsxOpenIndices.contains( & (ChildIdx + 1)))
-                            || (nt.Text == ">" && ! JsxCloseIndices.contains( & (ChildIdx + 1)))
-                        }
+                        { (nt.Text == "<" && ! JsxOpenIndices.contains( & (ChildIdx + 1))) || (nt.Text == ">" && ! JsxCloseIndices.contains( & (ChildIdx + 1))) }
                         _ => false,
                     };
 
@@ -2641,13 +2629,13 @@ impl <'a> JS_Emitter<'a>
                     {
                         JS_Syntax_Node::Token(nt) =>
                         {
-                            (matches!(nt.Kind, Token_Kind::Operator(_)) && ! matches!(nt.Text.as_str(), "!" | "~" | "++" | "--"))
+                            (matches ! (nt.Kind, Token_Kind::Operator(_)) && ! matches ! (nt.Text.as_str(), "!" | "~" | "++" | "--"))
                             || matches!(nt.Text.as_str(), "as" | "satisfies" | "in" | "instanceof" | "?" | ":")
                         }
                         _ => false,
                     };
 
-                    PrevNeedsSpace = ( ! NextIsPunct && ! IsJsxTagOpen && ! matches!(T.Text.as_str(), "." | "?." | "(" | "[" | "!" | "~" | "#")) || IsPostfixBang;
+                    PrevNeedsSpace = ( ! NextIsPunct && ! IsJsxTagOpen && ! matches ! (T.Text.as_str(), "." | "?." | "(" | "[" | "!" | "~" | "#")) || IsPostfixBang;
                 }
                 JS_Syntax_Node::Container(Sub) =>
                 {
@@ -2854,22 +2842,18 @@ pub fn VerifyJSTokenEquivalence(OriginalSource: & str, FormattedSource: & str, L
     let FormattedTokens = FormattedScanner.TokenizeAll();
 
     let OrigLiterals: Vec< & str> = OriginalTokens.iter().filter_map
-    (
-        | T | match & T.Kind { Token_Kind::String_Lit(S) | Token_Kind::Template_Lit(S) => Some(S.as_str()), _ => None }
-    ).collect();
+    ( | T | match & T.Kind { Token_Kind::String_Lit(S) | Token_Kind::Template_Lit(S) => Some(S.as_str()), _ => None })
+   .collect();
     let FormLiterals: Vec< & str> = FormattedTokens.iter().filter_map
-    (
-        | T | match & T.Kind { Token_Kind::String_Lit(S) | Token_Kind::Template_Lit(S) => Some(S.as_str()), _ => None }
-    ).collect();
+    ( | T | match & T.Kind { Token_Kind::String_Lit(S) | Token_Kind::Template_Lit(S) => Some(S.as_str()), _ => None })
+   .collect();
 
     if OrigLiterals.len() != FormLiterals.len()
     {
         return Err
         (
             format!
-            (
-                "E_VERIFY(V1): Safety Gate Failed: String/Template literal count mismatch! (Original: {}, Formatted: {})", OrigLiterals.len(), FormLiterals.len()
-            )
+            ("E_VERIFY(V1): Safety Gate Failed: String/Template literal count mismatch! (Original: {}, Formatted: {})", OrigLiterals.len(), FormLiterals.len())
         );
     }
 
@@ -2877,13 +2861,7 @@ pub fn VerifyJSTokenEquivalence(OriginalSource: & str, FormattedSource: & str, L
     {
         if OrigLit != FormLit
         {
-            return Err
-            (
-                format!
-                (
-                    "E_VERIFY(V1): Safety Gate Failed: String/Template literal #{} mutated! (Expected {:?}, Got {:?})", LitIdx, OrigLit, FormLit
-                )
-            );
+            return Err(format ! ("E_VERIFY(V1): Safety Gate Failed: String/Template literal #{} mutated! (Expected {:?}, Got {:?})", LitIdx, OrigLit, FormLit));
         }
     }
 

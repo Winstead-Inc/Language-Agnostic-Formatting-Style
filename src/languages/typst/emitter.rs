@@ -1837,12 +1837,7 @@ impl <'a> Typst_Cst_Emitter<'a>
                 {
                     SyntaxKind::SpaceNoNewline => { J += 1; }
                     SyntaxKind::Semicolon =>
-                    {
-                        self.TrimCodeTrailingSpaceBeforePunct();
-                        self.EmitRaw(";");
-                        SawSemicolon = true;
-                        J += 1;
-                    }
+                    { self.TrimCodeTrailingSpaceBeforePunct(); self.EmitRaw(";"); SawSemicolon = true; J += 1; }
                     SyntaxKind::BlockComment =>
                     { self.EmitSpaceInCode(); self.EmitRaw(Children[J].leaf_text()); J += 1; }
                     SyntaxKind::LineComment =>
